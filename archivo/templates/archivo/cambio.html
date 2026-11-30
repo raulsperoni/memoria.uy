@@ -17,7 +17,7 @@
     <p>La nota «{{ cambio.titulo_antes }}» ya no está disponible en el sitio del medio. Última captura: {{ cambio.antes.capturado_en|date:"d/m/Y H:i" }} (sha256 {{ cambio.antes.contenido_hash|slice:":16" }}…).</p>
   {% else %}
     <p class="mono text-xs bg-gray-900 text-white px-2 py-1 mb-3"><del>tachado</del>: lo que se sacó · <ins class="underline decoration-2">subrayado</ins>: lo que se agregó</p>
-    {% if cambio.titulo_antes != cambio.titulo_despues %}
+    {% if cambio.tipo == "titulo" %}
     <h2 class="text-xl font-bold mb-4 leading-snug">
       <del class="bg-red-100 text-red-900">{{ cambio.titulo_antes }}</del><br>
       <ins class="bg-green-100 text-green-900 underline decoration-2 underline-offset-4">{{ cambio.titulo_despues }}</ins>

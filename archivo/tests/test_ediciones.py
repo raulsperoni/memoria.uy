@@ -16,7 +16,6 @@ BASE = (
     ("la Dirección Nacional (INADIS), “de” la", "la Dirección Nacional (Inadis), de la"),
     ("El Antel Arena generó 2 millones de dólares", "El Antel Arena generó dos millones de dólares"),
     ("votó con el Frente Amplio.", "votó con el FA."),
-    ("dio positivo a hantavirus", "dio positivo de hantavirus"),
     ("Se realiza marcha por el Día de la Mujer", "Se realizó marcha por el Día de la Mujer"),
     ("Emiliano Mandasen: “Si la próxima Rendición”", "Emiliano Mandacen: “Si la próxima Rendición”"),
     ("el cuidado del medio ambiente y el postconsumo.", "el cuidado del medioambiente y el posconsumo."),
@@ -33,9 +32,48 @@ def test_estilo_no_es_edicion(a, b):
     ("Hallaron bolso con armas y cargadores", "Hallaron bolso con 6 armas y cargadores"),
     ("El ministro aceptó la propuesta.", "El ministro no aceptó la propuesta."),
     ("del Club Independiente", "del Club Estudiantes"),
+    # Casos de la revisión del PR: una letra o un prefijo que cambian el sentido.
+    ("la medida es legal", "la medida es ilegal"),
+    ("la ley es constitucional", "la ley es inconstitucional"),
+    ("El exministro Juan Pérez", "El ministro Juan Pérez"),
+    ("murieron once personas", "murieron doce personas"),
+    ("el diputado Pérez", "el diputado Páez"),
+    ("el combustible subió un 5%", "el combustible subirá un 5%"),
+    ("la deuda llegó a mil millones", "la deuda llegó a mil billones"),
+    ("transfirió los fondos a la Intendencia", "transfirió los fondos de la Intendencia"),
+    ("Serán imputados Pérez y García", "Serán imputados Pérez o García"),
 ])
 def test_cambio_de_contenido_es_edicion(a, b):
     assert not solo_estilo(a, b)
+
+
+def test_suspensivos_de_una_cita_no_hacen_parcial_la_captura():
+    cita = "El senador dijo: \"(…) no vamos a votar\" y agregó \"(…) es una vergüenza\".\n"
+    quitada = "El ministro admitió que recibió el dinero de la empresa."
+    assert not es_parcial(cita + BASE)
+    pares = comparar(cita + BASE + "\n" + quitada, cita + BASE)
+    assert len(pares) == 1 and pares[0]["antes"] == quitada
+
+
+def test_aviso_de_audio_no_hace_parcial_la_captura():
+    aviso = "Para escuchar este artículo necesitás tener una cuenta de pago en la diaria. Ingresá o suscribite. Exclusivo para suscriptores\n"
+    assert not es_parcial(aviso + BASE)
+    quitada = "El ministro admitió que recibió el dinero de la empresa."
+    assert len(comparar(aviso + BASE + "\n" + quitada, aviso + BASE)) == 1
+
+
+def test_linea_corta_de_datos_no_es_titular():
+    assert len(comparar(BASE + "\nFallecidos: 12\nHeridos: 40", BASE + "\nFallecidos: 12")) == 1
+
+
+def test_oracion_con_punto_parecida_a_un_titular_del_medio_cuenta():
+    titulares = [{"fiscal", "imputó", "a", "pérez", "por", "lavado", "de", "activos"}]
+    quitada = "El fiscal imputó a Pérez por lavado de activos."
+    assert len(comparar(BASE + "\n" + quitada, BASE, titulares)) == 1
+
+
+def test_fecha_de_actualizacion_no_es_edicion():
+    assert comparar(BASE + "\nActualizado el 29/11/2026 a las 10:45", BASE + "\nActualizado el 30/11/2026 a las 18:02") == []
 
 
 def test_titulo_sin_en_vivo_no_es_cambio():

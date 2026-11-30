@@ -15,7 +15,7 @@ from django.db import transaction
 from archivo import ediciones
 from archivo.limpieza import limpiar
 from archivo.models import Cambio
-from archivo.pipeline import analizar_cambio, clasificar_cambio_cuerpo, titulares_del_medio
+from archivo.pipeline import _diff, analizar_cambio, clasificar_cambio_cuerpo, titulares_del_medio
 from archivo.providers.extract import limpiar_html
 from archivo.providers.storage import get_storage
 
@@ -81,7 +81,9 @@ class Command(BaseCommand):
                 continue
             c.oraciones = pares
             c.tipo = "titulo" if titulo else "cuerpo"
-            c.save(update_fields=["oraciones", "tipo"])
+            if pares:
+                c.diff = _diff(antes, despues)
+            c.save(update_fields=["oraciones", "tipo", "diff"])
             if reclasificar or not c.clase:
                 analizar_cambio(c)
                 self.stdout.write(f"    → {c.clase} ({c.cambia_sentido})")

@@ -23,10 +23,22 @@ _RELLENO = re.compile(
     r"|Exclusivo para suscriptores\.?"
     r"|-?\s*\d+\s+minutos? de lectura"
     r"|Ver esta publicación en (?:Instagram|Facebook|X|Twitter|TikTok)"
+    r"|(?:Actualizad[oa]|Publicad[oa])(?: el)?:? \d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}(?:,? (?:a las )?\d{1,2}:\d{2})?\.?"
+    r"|\b\d+ comentarios?\.?"
     r"|-?\s*DOLAR\s*US\$.*$",
     re.IGNORECASE,
 )
-_MURO = re.compile(r"Ingresá o suscribite|Exclusivo para suscriptores|cuenta de pago", re.IGNORECASE)
+_MURO = re.compile(r"Ingresá o suscribite|Exclusivo para suscriptores", re.IGNORECASE)
+# El aviso del audio de la diaria aparece también en notas completas: no
+# indica que la captura sea parcial.
+_AVISO_AUDIO = re.compile(
+    r"Para escuchar este artículo necesitás tener una cuenta de pago en la diaria\.?"
+    r"(?:\s*Ingresá o suscribite\.?)?(?:\s*Exclusivo para suscriptores\.?)?",
+    re.IGNORECASE,
+)
+# Puntos suspensivos de un corte: pegados a una palabra en el borde de un
+# trozo («riesgos que…», «…El»). No cuentan los de una cita, «(…)» o «[…]».
+_CORTE_SUSPENSIVOS = re.compile(r"\w…(?=\s|$)|(?:^|\s)…\w", re.M)
 
 # Corte de oración: después de . ! ? … (con o sin comilla de cierre) y un espacio.
 _CORTE = re.compile(r"(?<=[.!?…])\s+|(?<=[.!?…][\"”»’'])\s+")
@@ -42,19 +54,34 @@ _EQUIVALENCIAS = [
     ("intendencia de montevideo", "imm"),
 ]
 _NUMEROS = {
-    "uno": "1", "dos": "2", "tres": "3", "cuatro": "4", "cinco": "5", "seis": "6",
-    "siete": "7", "ocho": "8", "nueve": "9", "diez": "10", "segundo": "2º", "2o": "2º",
+    palabra: str(n)
+    for n, palabra in enumerate(
+        "cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece "
+        "catorce quince dieciséis diecisiete dieciocho diecinueve veinte".split()
+    )
 }
-# Palabras que pueden entrar, salir o cambiar entre sí sin cambiar el sentido.
+_NUMEROS.update({
+    "treinta": "30", "cuarenta": "40", "cincuenta": "50", "sesenta": "60",
+    "setenta": "70", "ochenta": "80", "noventa": "90", "cien": "100",
+    "segundo": "2º", "2o": "2º",
+})
+# Palabras que pueden entrar o salir sin cambiar el sentido. Cambiar una por
+# otra sí puede cambiarlo («fondos a la Intendencia» → «de la Intendencia»,
+# «Pérez y García» → «Pérez o García»), salvo entre artículos.
 # «no», «sin», «ni» quedan fuera a propósito.
 _VACIAS = {
     "el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "de", "del", "a", "al",
     "en", "y", "e", "o", "u", "que", "por", "para", "con", "se", "su", "sus", "este",
     "esta", "ese", "esa", "como", "ya", "es",
 }
+_ARTICULOS = {"el", "la", "los", "las", "lo", "un", "una", "unos", "unas", "este", "esta", "ese", "esa"}
+# Un prefijo que invierte o cambia el sentido: legal/ilegal, ministro/exministro.
+_PREFIJOS = ("in", "im", "i", "des", "ex", "anti", "pre", "pos", "post", "re", "sub", "no")
 
-# Una oración agregada o quitada que sea una línea sin punto final y de hasta
-# tantas palabras se toma como titular de otra nota.
+# Una oración agregada o quitada que sea una línea sin punto final, de entre
+# tantas palabras, se toma como titular de otra nota. Las más cortas
+# («Heridos: 40») pueden ser datos.
+MIN_PALABRAS_TITULAR = 6
 MAX_PALABRAS_TITULAR = 30
 
 
@@ -69,12 +96,15 @@ class Oracion:
         return self.texto.startswith("…") or self.texto.endswith("…")
 
     @property
+    def sin_punto_final(self) -> bool:
+        return not self.texto.rstrip("\"”»’' ").endswith((".", "!", "?", "…"))
+
+    @property
     def parece_titular(self) -> bool:
-        fin = self.texto.rstrip("\"”»’' ")
         return (
             self.linea_entera
-            and not fin.endswith((".", "!", "?", "…"))
-            and len(self.texto.split()) <= MAX_PALABRAS_TITULAR
+            and self.sin_punto_final
+            and MIN_PALABRAS_TITULAR <= len(self.texto.split()) <= MAX_PALABRAS_TITULAR
         )
 
 
@@ -104,8 +134,8 @@ def oraciones(texto: str) -> list[Oracion]:
 
 def es_parcial(texto: str) -> bool:
     """La captura muestra solo partes de la nota (muro de pago, adelanto)."""
-    texto = (texto or "").replace("...", "…")
-    return bool(_MURO.search(texto)) or texto.count("…") >= 2
+    texto = _AVISO_AUDIO.sub(" ", (texto or "").replace("...", "…"))
+    return bool(_MURO.search(texto)) or len(_CORTE_SUSPENSIVOS.findall(texto)) >= 2
 
 
 def _distancia(a: str, b: str) -> int:
@@ -125,12 +155,18 @@ def _sin_tildes(s: str) -> str:
 
 
 def _palabra_menor(a: str, b: str) -> bool:
-    """Errata o flexión: «realizará» → «realizarán», «Yamadú» → «Yamandú»."""
+    """Errata o flexión: «realizará» → «realizarán», «Yamadú» → «Yamandú».
+    Solo una letra de diferencia, en palabras de 6 o más, con la misma
+    inicial y sin que una sea la otra con un prefijo (legal/ilegal)."""
     if re.search(r"\d", a + b):
         return False
-    if _sin_tildes(a) == _sin_tildes(b):
+    a, b = _sin_tildes(a), _sin_tildes(b)
+    if a == b:
         return True
-    return min(len(a), len(b)) >= 4 and _distancia(a, b) <= 2
+    corta, larga = sorted((a, b), key=len)
+    if larga.endswith(corta) and larga[: len(larga) - len(corta)] in _PREFIJOS:
+        return False
+    return min(len(a), len(b)) >= 6 and a[0] == b[0] and _distancia(a, b) <= 1
 
 
 def solo_estilo(a: str, b: str, recortes=False) -> bool:
@@ -149,7 +185,9 @@ def solo_estilo(a: str, b: str, recortes=False) -> bool:
         ]
     for tag, i1, i2, j1, j2 in ops:
         da, db = ta[i1:i2], tb[j1:j2]
-        if all(w in _VACIAS for w in da + db):
+        if tag in ("insert", "delete") and all(w in _VACIAS for w in da + db):
+            continue
+        if tag == "replace" and all(w in _ARTICULOS for w in da + db):
             continue
         if "".join(da) == "".join(db):
             continue
@@ -239,7 +277,7 @@ def _cuenta_sola(o: Oracion, parcial: bool, titulares) -> bool:
     toks = tokens(o.texto)
     if not toks or all(t in _VACIAS for t in toks):
         return False
-    if titulares and len(toks) >= 4 and any(sum(t in tit for t in toks) / len(toks) >= 0.85 for tit in titulares):
+    if titulares and o.sin_punto_final and len(toks) >= 4 and any(sum(t in tit for t in toks) / len(toks) >= 0.85 for tit in titulares):
         return False
     return True
 

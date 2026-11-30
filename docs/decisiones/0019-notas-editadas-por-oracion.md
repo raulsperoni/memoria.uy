@@ -41,6 +41,18 @@ de Subrayado les daba de 0,7 a 0,9, así que eran los más visibles.
 - En una captura parcial (aviso de muro de pago, o dos o más «…») solo
   cuentan las oraciones reescritas. Las que aparecen o desaparecen pueden
   estar fuera del adelanto.
+- Una errata es una letra de diferencia, en palabras de 6 letras o más, con
+  la misma inicial. Por eso «legal» → «ilegal», «exministro» → «ministro»,
+  «once» → «doce» o «millones» → «billones» sí cuentan como edición. Cambiar
+  una preposición o conjunción por otra («a» → «de», «y» → «o») también
+  cuenta. Lo menor lo decide Jev.
+- Los «(…)» de una cita no hacen parcial la captura, y el aviso del audio de
+  la diaria tampoco.
+- Una línea sin punto se toma como titular de otra nota solo si tiene entre 6
+  y 30 palabras («Heridos: 40» sí cuenta).
+- Una captura recortada con titular nuevo registra el cambio de titular,
+  pero no pasa a ser la captura de referencia.
+- Si Jev falla, el cambio no se guarda y el próximo tick lo reintenta.
 - Si solo hay cambios de estilo, la versión nueva se guarda como última
   captura sin registrar un cambio.
 - Cada `Cambio` guarda sus `oraciones` (antes, después y la oración previa
