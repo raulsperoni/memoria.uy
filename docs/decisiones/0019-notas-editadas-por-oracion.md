@@ -1,6 +1,6 @@
 # 0019 — Notas editadas: se comparan oraciones y Jev dice qué tipo de cambio es
 
-*Fecha: 2026-11-30 · Estado: vigente · Commits: 1c4373e*
+*Fecha: 2026-11-30 · Estado: vigente · Commits: 1c4373e, 31c4499*
 
 ## Decisión
 
