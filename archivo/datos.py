@@ -83,7 +83,7 @@ def _burbujas():
 
 def _cambios():
     for c in Cambio.objects.select_related("fuente__medio").order_by("detectado_en").iterator():
-        yield [c.pk, c.detectado_en.isoformat(), c.fuente.medio.nombre, c.tipo, c.cambia_sentido, c.titulo_antes, c.titulo_despues, c.fuente.url, f"{BASE}/cambios/{c.pk}/"]
+        yield [c.pk, c.detectado_en.isoformat(), c.fuente.medio.nombre, c.tipo, c.cambia_sentido, c.titulo_antes, c.titulo_despues, c.fuente.url, f"{BASE}/cambios/{c.pk}/", c.clase]
 
 
 EXPORTS = {
@@ -92,7 +92,7 @@ EXPORTS = {
     "fuentes": (["historia_id", "hecho_id", "url_hecho", "medio", "url_nota", "titulo_nota", "cita", "capturado_en", "sha256"], _fuentes_de_hechos),
     "proposiciones": (["id", "historia_id", "fecha", "tema", "texto", "acuerdo", "desacuerdo", "no_se", "divisividad_estimada"], _proposiciones),
     "burbujas": (["run", "fecha", "proposicion_id", "burbuja", "tamano_burbuja", "acuerdo", "desacuerdo", "no_se"], _burbujas),
-    "cambios": (["id", "detectado", "medio", "tipo", "prob_cambia_sentido", "titulo_antes", "titulo_despues", "url_nota", "url"], _cambios),
+    "cambios": (["id", "detectado", "medio", "tipo", "prob_cambia_sentido", "titulo_antes", "titulo_despues", "url_nota", "url", "clase"], _cambios),
 }
 
 

@@ -25,6 +25,7 @@ from django.utils import timezone
 from core.models import Entidad
 from core.utils import normalize_url
 
+from . import ediciones
 from .limpieza import limpiar, lineas_del_medio
 from .llm import get_procesador
 from .models import (
@@ -40,7 +41,7 @@ from .models import (
     sha256,
 )
 from .providers import get_embedder, get_extractor, get_storage
-from .providers.decide import decidir
+from .providers.decide import decidir, elegir
 from .providers.embed import coseno
 from .providers.extract import ExtractError, USER_AGENT, comprobar_publicada
 
@@ -745,58 +746,76 @@ def recrawl(fuente: Fuente) -> Cambio | None:
     res.texto = limpiar(res.texto, lineas)
     fuente.texto = limpiar(fuente.texto, lineas)
 
-    cambio_titulo = res.titulo != anterior.titulo
-    clase = "igual"
+    cambio_titulo = not ediciones.titulo_equivalente(anterior.titulo, res.titulo)
+    clase, pares = "igual", []
     if sha256(res.texto) != anterior.contenido_hash:
         clase = clasificar_cambio_cuerpo(fuente.texto, res.texto, fuente)
-    if clase == "completa" and not cambio_titulo:
-        # La captura anterior era la recortada: guardamos la completa sin
-        # registrar un cambio.
+        if clase == "real":
+            pares = ediciones.comparar(fuente.texto, res.texto, titulares_del_medio(fuente))
+            if not pares:
+                clase = "estilo"
+    if clase in ("completa", "estilo") or (clase == "igual" and res.titulo != anterior.titulo):
+        # Captura más completa que la anterior, o solo cambios de estilo:
+        # guardamos la versión nueva sin registrar un cambio.
         nuevo = guardar_snapshot(fuente, res)
         fuente.ultimo_snapshot = nuevo
         fuente.texto = res.texto
-    elif clase in ("recorte", "ruido") and not cambio_titulo:
+    elif clase in ("recorte", "ruido"):
         logger.info("Recrawl %s: captura %s, no es un cambio", fuente.url, clase)
-    elif cambio_titulo or clase == "real":
-        nuevo = guardar_snapshot(fuente, res)
-        texto_antes = fuente.texto
-        tipo = "titulo" if cambio_titulo else "cuerpo"
-        cambio = Cambio.objects.create(
-            fuente=fuente,
-            antes=anterior,
-            despues=nuevo,
-            tipo=tipo,
-            titulo_antes=anterior.titulo,
-            titulo_despues=res.titulo,
-            diff=_diff(texto_antes, res.texto) if tipo == "cuerpo" else _diff(anterior.titulo, res.titulo),
-        )
-        if clase != "recorte":
-            fuente.ultimo_snapshot = nuevo
-            fuente.texto = res.texto
-        analizar_cambio(cambio, texto_antes)
+    if cambio_titulo or pares:
+        cambio = registrar_cambio(fuente, anterior, res, cambio_titulo, pares, recorte=clase == "recorte")
 
     _siguiente_recrawl(fuente)
     fuente.save()
     return cambio
 
 
-def analizar_cambio(cambio: Cambio, texto_antes: str):
-    cambiado = [op for op in cambio.diff if op[0] != "="]
-    cambio.cambia_sentido = decidir(
-        "cambia_sentido",
-        {
-            "titulo_antes": cambio.titulo_antes,
-            "titulo_despues": cambio.titulo_despues,
-            "cambios": cambiado[:40],
-        },
+def registrar_cambio(fuente, anterior, res, cambio_titulo, pares, recorte=False) -> Cambio | None:
+    """Guarda la captura nueva y el cambio, salvo que sea el mismo que ya
+    registramos para esta nota."""
+    previo = fuente.cambios.exclude(tipo="despublicada").order_by("-detectado_en").first()
+    if previo and previo.oraciones == pares and previo.titulo_despues == res.titulo:
+        logger.info("Recrawl %s: el mismo cambio ya está registrado", fuente.url)
+        return None
+    nuevo = fuente.snapshots.filter(contenido_hash=sha256(res.texto), capturado_en__gt=anterior.capturado_en).first()
+    nuevo = nuevo or guardar_snapshot(fuente, res)
+    texto_antes = fuente.texto
+    tipo = "titulo" if cambio_titulo else "cuerpo"
+    cambio = Cambio.objects.create(
+        fuente=fuente,
+        antes=anterior,
+        despues=nuevo,
+        tipo=tipo,
+        titulo_antes=anterior.titulo,
+        titulo_despues=res.titulo,
+        oraciones=pares,
+        diff=_diff(texto_antes, res.texto) if pares else _diff(anterior.titulo, res.titulo),
     )
-    quitado = sum(len(op[1]) for op in cambiado if op[0] == "-")
-    agregado = sum(len(op[1]) for op in cambiado if op[0] == "+")
+    # La última captura pasa a ser la nueva (así no se registra dos veces el
+    # mismo titular), pero si vino recortada la nota conserva el texto completo.
+    fuente.ultimo_snapshot = nuevo
+    if not recorte:
+        fuente.texto = res.texto
+    analizar_cambio(cambio)
+    return cambio
+
+
+def analizar_cambio(cambio: Cambio):
+    """Jev dice qué tipo de edición es; `cambia_sentido` queda como la
+    probabilidad de que no sea menor."""
+    estado = {"oraciones": cambio.oraciones[:12]}
+    if cambio.titulo_antes != cambio.titulo_despues:
+        estado["titulo_antes"] = cambio.titulo_antes
+        estado["titulo_despues"] = cambio.titulo_despues
+    probs = elegir("tipo_de_cambio", estado)
+    cambio.clase = max(probs, key=probs.get)
+    cambio.cambia_sentido = round(1 - probs.get("menor", 0), 3)
     if cambio.tipo == "titulo":
         cambio.resumen = f"Título cambiado: «{cambio.titulo_antes}» → «{cambio.titulo_despues}»"[:300]
     else:
-        cambio.resumen = f"Cuerpo editado: {quitado} caracteres quitados, {agregado} agregados."
-    cambio.save(update_fields=["cambia_sentido", "resumen"])
+        n = len(cambio.oraciones)
+        cambio.resumen = f"{n} oración{'es' if n != 1 else ''} editada{'s' if n != 1 else ''}."
+    cambio.save(update_fields=["clase", "cambia_sentido", "resumen"])
 
 
 def fusionar_duplicadas() -> int:

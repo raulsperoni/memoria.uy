@@ -57,9 +57,7 @@ class HoyView(TemplateView):
         ctx["jornada"] = jornada
         ctx["jornada_completa"] = bool(jornada and completa(votante(self.request, crear=False), jornada))
         ctx["cambios"] = (
-            Cambio.objects.select_related("fuente__medio")
-            .filter(Q(cambia_sentido__gte=0.5) | Q(tipo="despublicada"))
-            .order_by("-detectado_en")[:5]
+            Cambio.objects.relevantes().select_related("fuente__medio").order_by("-detectado_en")[:5]
         )
         ctx["jsonld"] = estructurados.jsonld(estructurados.sitio())
         return ctx
@@ -111,7 +109,7 @@ class HistoriaView(DetailView):
         ctx["fuentes"] = fuentes
         ctx["entidades"] = entidades
         ctx["proposiciones"] = props
-        ctx["cambios"] = Cambio.objects.filter(fuente__historia=h).select_related("fuente__medio")
+        ctx["cambios"] = Cambio.objects.relevantes().filter(fuente__historia=h).select_related("fuente__medio")
         ctx["jsonld"] = estructurados.jsonld(estructurados.historia(h, hechos, fuentes, entidades))
         return ctx
 
@@ -239,8 +237,10 @@ class CambiosView(ListView):
 
     def get_queryset(self):
         qs = Cambio.objects.select_related("fuente__medio", "fuente__historia")
-        if self.request.GET.get("sentido"):
-            qs = qs.filter(Q(cambia_sentido__gte=0.5) | Q(tipo="despublicada"))
+        if not self.request.GET.get("menores"):
+            qs = qs.relevantes()
+        if (clase := self.request.GET.get("clase")) in dict(Cambio.CLASES):
+            qs = qs.filter(clase=clase)
         if medio := self.request.GET.get("medio"):
             qs = qs.filter(fuente__medio__slug=medio)
         return qs
@@ -248,6 +248,7 @@ class CambiosView(ListView):
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
         ctx["medios"] = Medio.objects.filter(tipo="medio")
+        ctx["clases"] = [c for c in Cambio.CLASES if c[0] != "menor"]
         return ctx
 
 
@@ -275,9 +276,10 @@ class MedioView(DetailView):
             .select_related("historia")
             .order_by("-publicada_en")[:50]
         )
-        ctx["cambios"] = Cambio.objects.filter(fuente__medio=m).select_related("fuente__medio")[:20]
+        cambios = Cambio.objects.relevantes().filter(fuente__medio=m)
+        ctx["cambios"] = cambios.select_related("fuente__medio")[:20]
         ctx["n_fuentes"] = m.fuentes.filter(estado="procesada").count()
-        ctx["n_cambios"] = Cambio.objects.filter(fuente__medio=m).count()
+        ctx["n_cambios"] = cambios.count()
         return ctx
 
 

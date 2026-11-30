@@ -1,15 +1,22 @@
-<li class="border-l-4 {% if c.tipo == 'despublicada' or c.cambia_sentido >= 0.5 %}border-black{% else %}border-gray-300{% endif %} pl-3 py-1">
+<li class="border-l-4 {% if c.relevante %}border-black{% else %}border-gray-300{% endif %} pl-3 py-1">
   <a href="{% url 'archivo:cambio' c.pk %}" class="block text-[15px] font-bold leading-snug hover:underline">{{ c.frase }}</a>
   <p class="mono text-xs text-gray-700 mt-1">
-    {% if c.cambia_sentido >= 0.5 %}<span class="bg-black text-white px-1.5 py-0.5 mr-1">cambia el sentido</span>{% endif %}{{ c.detectado_en|date:"d/m H:i" }}{% if c.tipo != "titulo" %} · «{{ c.titulo_despues|default:c.titulo_antes|default:c.fuente.titulo|truncatechars:90 }}»{% endif %}
+    {% if c.clase and c.clase != "menor" %}<span class="bg-black text-white px-1.5 py-0.5 mr-1">{{ c.get_clase_display }}</span>{% elif not c.clase and c.cambia_sentido >= 0.5 %}<span class="bg-black text-white px-1.5 py-0.5 mr-1">cambia el sentido</span>{% endif %}{{ c.detectado_en|date:"d/m H:i" }}{% if c.tipo != "titulo" %} · «{{ c.titulo_despues|default:c.titulo_antes|default:c.fuente.titulo|truncatechars:90 }}»{% endif %}
   </p>
-  {% if c.tipo == "titulo" %}
+  {% if c.tipo == "titulo" and not c.oraciones %}
   <dl class="mt-2 text-sm leading-snug space-y-1.5">
     <div><dt class="mono text-xs text-gray-700">antes decía</dt><dd class="text-gray-500 line-through">{{ c.titulo_antes }}</dd></div>
     <div><dt class="mono text-xs text-gray-700">ahora dice</dt><dd class="font-bold">{{ c.titulo_despues }}</dd></div>
   </dl>
   {% elif c.tipo == "despublicada" %}
   <a href="{% url 'archivo:cambio' c.pk %}" class="mono text-xs underline mt-1 inline-block py-1">ver la versión que guardamos →</a>
+  {% elif c.oraciones %}
+  <details class="mt-1 text-sm">
+    <summary class="mono text-xs underline cursor-pointer py-1 inline-block">ver qué cambió</summary>
+    {% if c.tipo == "titulo" %}<p class="mt-1 leading-snug"><span class="text-gray-500 line-through">{{ c.titulo_antes }}</span> → <strong>{{ c.titulo_despues }}</strong></p>{% endif %}
+    {% for e in c.ediciones|slice:":2" %}{% include "archivo/_edicion.html" %}{% endfor %}
+    <a href="{% url 'archivo:cambio' c.pk %}" class="mono text-xs underline mt-1 inline-block py-1">{% if c.oraciones|length > 2 %}las {{ c.oraciones|length }} oraciones editadas{% else %}antes y después{% endif %} →</a>
+  </details>
   {% else %}
   <details class="mt-1 text-sm">
     <summary class="mono text-xs underline cursor-pointer py-1 inline-block">ver qué cambió</summary>

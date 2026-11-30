@@ -63,7 +63,7 @@ class FeedCambios(_Atom):
     description = subtitle
 
     def items(self):
-        return Cambio.objects.select_related("fuente__medio").order_by("-detectado_en")[:30]
+        return Cambio.objects.relevantes().select_related("fuente__medio").order_by("-detectado_en")[:30]
 
     def item_title(self, c):
         return f"{c.fuente.medio.nombre}: {c.get_tipo_display()} · {c.titulo_despues or c.titulo_antes or c.fuente.titulo}"

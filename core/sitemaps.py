@@ -50,7 +50,7 @@ class CambioSitemap(_Https):
     def items(self):
         from archivo.models import Cambio
 
-        return Cambio.objects.order_by("-detectado_en")
+        return Cambio.objects.relevantes().order_by("-detectado_en")
 
     def lastmod(self, obj):
         return obj.detectado_en
