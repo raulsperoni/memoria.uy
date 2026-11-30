@@ -188,11 +188,12 @@ def test_recrawl_detecta_cambio_de_titulo(fakes, medios):
     a, b = medios
     f = _extraida(ext, a, "/p/1", "Ministro renuncia tras escándalo", TEXTO_PRAXIS)
     ext.paginas[f.url] = (200, html("Ministro analiza su continuidad", TEXTO_PRAXIS))
-    dec.respuestas["cambia_sentido"] = 0.95
+    dec.respuestas["tipo_de_cambio"] = {"dato": 0.7, "encuadre": 0.25, "menor": 0.05}
     cambio = pipeline.recrawl(f)
     assert cambio is not None
     assert cambio.tipo == "titulo"
-    assert cambio.cambia_sentido == 0.95
+    assert cambio.clase == "dato" and cambio.cambia_sentido == 0.95
+    assert dec.llamadas[-1][1]["titulo_despues"] == "Ministro analiza su continuidad"
     assert "Ministro analiza" in cambio.resumen
     f.refresh_from_db()
     assert f.snapshots.count() == 2
@@ -416,6 +417,45 @@ def test_recrawl_detecta_edicion_real_del_cuerpo(fakes, medios):
     ext.paginas[f.url] = (200, html("Sánchez se reunió con ediles", TEXTO_PRAXIS.replace("Colonia del Sacramento", "Nueva Helvecia y Carmelo")))
     cambio = pipeline.recrawl(f)
     assert cambio is not None and cambio.tipo == "cuerpo"
+    assert len(cambio.oraciones) == 1
+    assert "Nueva Helvecia" in cambio.oraciones[0]["despues"] and "Colonia del Sacramento" in cambio.oraciones[0]["antes"]
+    assert cambio.resumen == "1 oración editada."
+
+
+def test_recrawl_con_cambios_de_estilo_no_es_cambio_pero_guarda_la_version(fakes, medios):
+    ext, dec = fakes
+    a, _ = medios
+    f = _extraida(ext, a, "/p/1", "En vivo: Sánchez se reunió con ediles", TEXTO_PRAXIS)
+    estilo = TEXTO_PRAXIS.replace("Frente Amplio", "FA").replace("Presidencia", "presidencia")
+    ext.paginas[f.url] = (200, html("Sánchez se reunió con ediles", estilo))
+    assert pipeline.recrawl(f) is None
+    assert not Cambio.objects.exists()
+    assert not dec.llamadas
+    f.refresh_from_db()
+    assert "FA" in f.texto and f.snapshots.count() == 2
+
+
+def test_recrawl_no_registra_dos_veces_el_mismo_titular(fakes, medios):
+    ext, _ = fakes
+    a, _ = medios
+    f = _extraida(ext, a, "/p/1", "Oposición presentó una moción de censura", TEXTO_LARGO)
+    ext.paginas[f.url] = (200, html("Interpelación camino a finalizar con dura declaración", TEXTO_LARGO[:300] + "…"))
+    assert pipeline.recrawl(f).tipo == "titulo"
+    f.refresh_from_db()
+    assert len(f.texto) > 1000  # la captura vino recortada: la nota conserva el texto completo
+    assert pipeline.recrawl(f) is None
+    assert Cambio.objects.count() == 1
+
+
+def test_recrawl_clasificado_menor_no_aparece_por_defecto(fakes, medios):
+    ext, dec = fakes
+    a, _ = medios
+    f = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles", TEXTO_PRAXIS)
+    ext.paginas[f.url] = (200, html("Sánchez se reunió con ediles", TEXTO_PRAXIS.replace("se reunió", "mantuvo una reunión")))
+    dec.respuestas["tipo_de_cambio"] = {"menor": 0.8, "encuadre": 0.2}
+    cambio = pipeline.recrawl(f)
+    assert cambio.clase == "menor" and not cambio.relevante
+    assert not Cambio.objects.relevantes().exists()
 
 
 def test_revisar_cambios_borra_recortes_y_restaura_el_texto(fakes, medios):
@@ -446,3 +486,72 @@ def test_recrawl_cortado_con_puntos_suspensivos_es_recorte(fakes, medios):
     ext.paginas[f.url] = (200, html("Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO[: int(len(TEXTO_LARGO) * 0.7)] + "…"))
     assert pipeline.recrawl(f) is None
     assert not Cambio.objects.exists()
+
+
+def test_revisar_cambios_borra_estilo_y_guarda_oraciones(fakes, medios):
+    from django.core.management import call_command
+
+    ext, dec = fakes
+    a, _ = medios
+    f = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles", TEXTO_PRAXIS)
+    snap = f.ultimo_snapshot
+    estilo = Cambio.objects.create(
+        fuente=f, antes=snap, tipo="cuerpo", cambia_sentido=0.7,
+        diff=pipeline._diff(TEXTO_PRAXIS, TEXTO_PRAXIS.replace("Frente Amplio", "FA")),
+    )
+    en_vivo = Cambio.objects.create(
+        fuente=f, antes=snap, tipo="titulo", titulo_antes="En vivo: Sánchez se reunió con ediles",
+        titulo_despues="Sánchez se reunió con ediles", diff=[],
+    )
+    real = Cambio.objects.create(
+        fuente=f, antes=snap, tipo="cuerpo", cambia_sentido=0.2,
+        diff=pipeline._diff(TEXTO_PRAXIS, TEXTO_PRAXIS.replace("Colonia del Sacramento", "Carmelo")),
+    )
+    call_command("revisar_cambios")
+    assert Cambio.objects.count() == 3 and not dec.llamadas
+    dec.respuestas["tipo_de_cambio"] = "dato"
+    call_command("revisar_cambios", "--aplicar")
+    assert list(Cambio.objects.values_list("pk", flat=True)) == [real.pk]
+    real.refresh_from_db()
+    assert real.clase == "dato" and "Carmelo" in real.oraciones[0]["despues"]
+
+
+def test_recorte_con_titular_nuevo_no_cambia_la_captura_de_referencia(fakes, medios):
+    """Revisión del PR: después de una captura recortada con titular nuevo,
+    la edición real siguiente se compara contra la captura completa."""
+    from django.core.management import call_command
+
+    ext, _ = fakes
+    a, _ = medios
+    f = _extraida(ext, a, "/p/1", "Oposición presentó una moción de censura", TEXTO_LARGO)
+    completa = f.ultimo_snapshot
+    ext.paginas[f.url] = (200, html("Interpelación camino a finalizar", TEXTO_LARGO[:300] + "…"))
+    assert pipeline.recrawl(f).tipo == "titulo"
+    f.refresh_from_db()
+    assert f.ultimo_snapshot_id == completa.pk
+    editado = TEXTO_LARGO.replace("Párrafo 3: el Ministerio de Ambiente", "Párrafo 3: el Ministerio de Transporte")
+    ext.paginas[f.url] = (200, html("Interpelación camino a finalizar", editado))
+    cambio = pipeline.recrawl(f)
+    assert cambio is not None and cambio.tipo == "cuerpo" and cambio.antes_id == completa.pk
+    assert cambio.titulo_antes == "Interpelación camino a finalizar"
+    call_command("revisar_cambios", "--aplicar")
+    assert Cambio.objects.filter(pk=cambio.pk).exists()
+
+
+def test_si_jev_falla_no_queda_un_cambio_sin_clasificar(fakes, medios):
+    ext, dec = fakes
+    a, _ = medios
+    f = _extraida(ext, a, "/p/1", "Ministro renuncia tras escándalo", TEXTO_PRAXIS)
+    ext.paginas[f.url] = (200, html("Ministro analiza su continuidad", TEXTO_PRAXIS))
+
+    def falla(estado):
+        raise RuntimeError("Jev caído")
+
+    dec.respuestas["tipo_de_cambio"] = falla
+    with pytest.raises(RuntimeError):
+        pipeline.recrawl(f)
+    assert not Cambio.objects.exists()
+    dec.respuestas["tipo_de_cambio"] = "dato"
+    f = Fuente.objects.get(pk=f.pk)
+    cambio = pipeline.recrawl(f)
+    assert cambio is not None and cambio.clase == "dato" and cambio.relevante

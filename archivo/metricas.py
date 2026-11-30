@@ -44,7 +44,7 @@ def resumen_ingesta(horas=24):
         "medios_caidos": [m.nombre for m in por_medio if m.nuevas == 0],
         "historias": Historia.objects.filter(procesada_en__gte=desde).count(),
         "cambios": Cambio.objects.filter(detectado_en__gte=desde).count(),
-        "cambios_sentido": Cambio.objects.filter(detectado_en__gte=desde, cambia_sentido__gte=0.5).count(),
+        "cambios_sentido": Cambio.objects.relevantes().filter(detectado_en__gte=desde).exclude(tipo="despublicada").count(),
         "errores": por_estado.get("error", 0),
         "costo_usd": round(costo, 3),
     }
@@ -56,7 +56,7 @@ def lineas_texto(r):
         "ARCHIVO (últimas 24 h)",
         f"  Notas descubiertas: {r['descubiertas']}  {r['por_estado']}",
         f"  Historias procesadas: {r['historias']}",
-        f"  Cambios detectados: {r['cambios']} ({r['cambios_sentido']} cambian el sentido)",
+        f"  Cambios detectados: {r['cambios']} ({r['cambios_sentido']} no son menores)",
         f"  Costo estimado: US$ {r['costo_usd']}",
     ]
     if r["medios_caidos"]:
@@ -71,7 +71,7 @@ def lineas_html(r):
         "<h3>🗄️ Archivo (últimas 24 h)</h3><ul>",
         f"<li>Notas descubiertas: {r['descubiertas']} {escape(str(r['por_estado']))}</li>",
         f"<li>Historias procesadas: {r['historias']}</li>",
-        f"<li>Cambios detectados: {r['cambios']} ({r['cambios_sentido']} cambian el sentido)</li>",
+        f"<li>Cambios detectados: {r['cambios']} ({r['cambios_sentido']} no son menores)</li>",
         f"<li>Costo estimado: US$ {r['costo_usd']}</li></ul>",
     ]
     if r["medios_caidos"]:

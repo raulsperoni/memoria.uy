@@ -8,6 +8,7 @@ Ver docs/PLAN_2027.md.
 import hashlib
 
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -190,7 +191,26 @@ class Snapshot(models.Model):
         return f"{self.fuente_id} @ {self.capturado_en:%Y-%m-%d %H:%M}"
 
 
+class CambioQuerySet(models.QuerySet):
+    def relevantes(self):
+        """Los que un lector quiere ver: despublicadas y ediciones que no son
+        menores. Los de antes de la clasificación usan la probabilidad vieja."""
+        return self.filter(
+            Q(tipo="despublicada")
+            | Q(clase__in=Cambio.CLASES_RELEVANTES)
+            | Q(clase="", cambia_sentido__gte=0.5)
+        )
+
+
 class Cambio(models.Model):
+    CLASES = [
+        ("dato", "cambia un dato"),
+        ("agrega", "agrega información"),
+        ("quita", "quita información"),
+        ("encuadre", "cambia el enfoque"),
+        ("menor", "cambio menor"),
+    ]
+    CLASES_RELEVANTES = ["dato", "agrega", "quita", "encuadre"]
     TIPOS = [
         ("titulo", "Cambió el título"),
         ("cuerpo", "Cambió el cuerpo"),
@@ -212,7 +232,13 @@ class Cambio(models.Model):
         null=True, blank=True, help_text="Probabilidad de que cambie el sentido"
     )
     resumen = models.CharField(max_length=300, blank=True)
+    clase = models.CharField(max_length=10, choices=CLASES, blank=True, db_index=True)
+    oraciones = models.JSONField(
+        default=list, blank=True, help_text="Ediciones: [{antes, despues, contexto}]"
+    )
     detectado_en = models.DateTimeField(default=timezone.now, db_index=True)
+
+    objects = CambioQuerySet.as_manager()
 
     class Meta:
         ordering = ["-detectado_en"]
@@ -230,6 +256,14 @@ class Cambio(models.Model):
             que = "cambió el titular"
         elif self.tipo == "despublicada":
             que = "borró la nota"
+        elif self.clase:
+            que = {
+                "dato": "cambió un dato de la nota",
+                "agrega": "agregó información a la nota",
+                "quita": "sacó información de la nota",
+                "encuadre": "cambió el enfoque de la nota",
+                "menor": "hizo cambios menores en la nota",
+            }[self.clase]
         else:
             ops = {op[0] for op in self.diff or []}
             if "-" in ops and "+" not in ops:
@@ -252,6 +286,21 @@ class Cambio(models.Model):
                     cuando = f"{n} días"
                 frase += f". Lo vimos {cuando} después de publicada"
         return frase + "."
+
+    @property
+    def relevante(self) -> bool:
+        if self.tipo == "despublicada":
+            return True
+        if self.clase:
+            return self.clase in self.CLASES_RELEVANTES
+        return (self.cambia_sentido or 0) >= 0.5
+
+    def ediciones(self, maximo=None):
+        """Las oraciones editadas con el diff por palabras de cada una."""
+        from archivo.ediciones import diff_palabras
+
+        pares = self.oraciones[:maximo] if maximo else self.oraciones
+        return [{**p, "ops": diff_palabras(p["antes"], p["despues"])} for p in pares]
 
     def extracto(self, max_bloques=2, contexto=4, max_palabras=25):
         """Los primeros bloques del diff, con unas palabras de contexto a cada
@@ -387,6 +436,9 @@ class Decision(models.Model):
     pregunta = models.CharField(max_length=60, db_index=True)
     entrada_hash = models.CharField(max_length=64, db_index=True)
     valor = models.FloatField()
+    probabilidades = models.JSONField(
+        default=dict, blank=True, help_text="Preguntas de opción: probabilidad de cada una"
+    )
     modelo = models.CharField(max_length=80)
     costo_usd = models.FloatField(default=0)
     creada_en = models.DateTimeField(auto_now_add=True)

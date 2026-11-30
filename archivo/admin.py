@@ -455,16 +455,16 @@ class TonoAdmin(admin.ModelAdmin):
 
 @admin.register(Cambio)
 class CambioAdmin(admin.ModelAdmin):
-    list_display = ("fuente_corta", "medio", "tipo_badge", "sentido", "resumen", "detectado_en")
-    list_filter = ("tipo", "fuente__medio")
+    list_display = ("fuente_corta", "medio", "tipo_badge", "clase", "sentido", "resumen", "detectado_en")
+    list_filter = ("tipo", "clase", "fuente__medio")
     search_fields = ("fuente__titulo", "titulo_antes", "titulo_despues", "resumen")
     date_hierarchy = "detectado_en"
     list_select_related = ("fuente__medio",)
     raw_id_fields = ("fuente", "antes", "despues")
     readonly_fields = ("diff_html", "frase_html")
     fields = (
-        "fuente", "tipo", "frase_html", "titulo_antes", "titulo_despues", "cambia_sentido",
-        "resumen", "detectado_en", "antes", "despues", "diff_html",
+        "fuente", "tipo", "clase", "frase_html", "titulo_antes", "titulo_despues", "cambia_sentido",
+        "resumen", "oraciones", "detectado_en", "antes", "despues", "diff_html",
     )
     show_full_result_count = False
     view_on_site = _sitio("cambio", "pk")

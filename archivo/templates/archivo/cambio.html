@@ -9,7 +9,7 @@
   {% include "archivo/_nav.html" %}
   <p class="mono text-xs text-gray-700">{{ cambio.fuente.medio.nombre }} · detectado {{ cambio.detectado_en|date:"d/m/Y H:i" }}</p>
   <h1 class="text-2xl font-bold mb-2">{{ cambio.get_tipo_display }}</h1>
-  {% if cambio.cambia_sentido >= 0.5 %}<p class="mono text-xs bg-black text-white inline-block px-2 py-1 mb-3">el cambio altera el sentido de la nota</p>{% endif %}
+  {% if cambio.clase %}<p class="mono text-xs {% if cambio.relevante %}bg-black text-white{% else %}border border-gray-400 text-gray-700{% endif %} inline-block px-2 py-1 mb-3">{{ cambio.get_clase_display }}</p>{% elif cambio.cambia_sentido >= 0.5 %}<p class="mono text-xs bg-black text-white inline-block px-2 py-1 mb-3">el cambio altera el sentido de la nota</p>{% endif %}
   <p class="mb-4"><a href="{{ cambio.fuente.url }}" rel="nofollow noopener" target="_blank" class="underline break-all">{{ cambio.fuente.url|truncatechars:80 }}</a>
   {% if cambio.fuente.historia.slug %} · <a class="underline" href="{% url 'archivo:historia' cambio.fuente.historia.slug %}">ver historia</a>{% endif %}</p>
 
@@ -17,13 +17,24 @@
     <p>La nota «{{ cambio.titulo_antes }}» ya no está disponible en el sitio del medio. Última captura: {{ cambio.antes.capturado_en|date:"d/m/Y H:i" }} (sha256 {{ cambio.antes.contenido_hash|slice:":16" }}…).</p>
   {% else %}
     <p class="mono text-xs bg-gray-900 text-white px-2 py-1 mb-3"><del>tachado</del>: lo que se sacó · <ins class="underline decoration-2">subrayado</ins>: lo que se agregó</p>
-    {% if cambio.titulo_antes != cambio.titulo_despues %}
+    {% if cambio.tipo == "titulo" %}
     <h2 class="text-xl font-bold mb-4 leading-snug">
       <del class="bg-red-100 text-red-900">{{ cambio.titulo_antes }}</del><br>
       <ins class="bg-green-100 text-green-900 underline decoration-2 underline-offset-4">{{ cambio.titulo_despues }}</ins>
     </h2>
     {% endif %}
-    {% if cambio.tipo == "cuerpo" %}
+    {% if cambio.oraciones %}
+    <h2 class="mono font-bold text-sm uppercase tracking-wide border-b-2 border-black pb-1 mb-2 mt-6">Oraciones editadas</h2>
+    <ol class="space-y-4 text-[15px]">
+      {% for e in cambio.ediciones %}<li>{% if e.contexto %}<p class="text-xs text-gray-500 leading-snug">…{{ e.contexto|truncatewords:25 }}</p>{% endif %}{% include "archivo/_edicion.html" %}</li>{% endfor %}
+    </ol>
+    <details class="mt-6">
+      <summary class="mono text-xs underline cursor-pointer py-1">la nota completa, palabra por palabra (incluye cambios de estilo)</summary>
+      <div class="leading-relaxed text-[15px] mt-2">
+      {% for op in cambio.diff %}{% if op.0 == "=" %}<span class="text-gray-500">{{ op.1|truncatewords:40 }}</span> {% elif op.0 == "-" %}<del class="bg-red-100 text-red-900">{{ op.1 }}</del> {% else %}<ins class="bg-green-100 text-green-900 underline decoration-2 underline-offset-2">{{ op.1 }}</ins> {% endif %}{% endfor %}
+      </div>
+    </details>
+    {% elif cambio.tipo == "cuerpo" %}
     <div class="leading-relaxed text-[15px]">
       {% for op in cambio.diff %}{% if op.0 == "=" %}<span class="text-gray-500">{{ op.1|truncatewords:40 }}</span> {% elif op.0 == "-" %}<del class="bg-red-100 text-red-900">{{ op.1 }}</del> {% else %}<ins class="bg-green-100 text-green-900 underline decoration-2 underline-offset-2">{{ op.1 }}</ins> {% endif %}{% endfor %}
     </div>

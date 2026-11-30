@@ -1,0 +1,4 @@
+<dl class="mt-2 text-sm leading-snug space-y-1.5">
+  {% if e.antes %}<div><dt class="mono text-xs text-gray-700">{% if e.despues %}antes decía{% else %}se sacó{% endif %}</dt><dd class="text-gray-600">{% for op in e.ops %}{% if op.0 == "=" %}{{ op.1 }} {% elif op.0 == "-" %}<del class="bg-red-100 text-red-900">{{ op.1 }}</del> {% endif %}{% endfor %}</dd></div>{% endif %}
+  {% if e.despues %}<div><dt class="mono text-xs text-gray-700">{% if e.antes %}ahora dice{% else %}se agregó{% endif %}</dt><dd>{% for op in e.ops %}{% if op.0 == "=" %}{{ op.1 }} {% elif op.0 == "+" %}<ins class="bg-green-100 text-green-900 underline decoration-2 underline-offset-2">{{ op.1 }}</ins> {% endif %}{% endfor %}</dd></div>{% endif %}
+</dl>

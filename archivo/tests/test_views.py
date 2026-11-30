@@ -23,7 +23,7 @@ def historia(fakes, medios):  # noqa: F811
     from archivo.providers.extract import set_extractor  # noqa
     from .test_pipeline import html
     ext.paginas[f1.url] = (200, html("Sánchez desmiente reunión por Praxis", TEXTO_PRAXIS))
-    dec.respuestas["cambia_sentido"] = 0.9
+    dec.respuestas["tipo_de_cambio"] = {"dato": 0.9, "menor": 0.1}
     pipeline.recrawl(f1)
     return h
 
@@ -35,7 +35,7 @@ def test_paginas_publicas(client, historia):
         reverse("archivo:home"),
         reverse("archivo:historia", args=[historia.slug]),
         reverse("archivo:cambios"),
-        reverse("archivo:cambios") + "?sentido=1&medio=a",
+        reverse("archivo:cambios") + "?clase=dato&menores=1&medio=a",
         reverse("archivo:cambio", args=[cambio.pk]),
         reverse("archivo:medio", args=["a"]),
         reverse("archivo:dia", kwargs={"y": hoy.year, "m": hoy.month, "d": hoy.day}),
@@ -54,7 +54,7 @@ def test_paginas_publicas(client, historia):
 
     r = client.get(reverse("archivo:cambio", args=[cambio.pk]))
     assert "Sánchez desmiente" in r.content.decode()
-    assert "altera el sentido" in r.content.decode()
+    assert "cambia un dato" in r.content.decode()
 
 
 def test_busqueda_encuentra(client, historia):
@@ -191,6 +191,28 @@ def test_notas_editadas_muestran_titular_y_cambio(client, historia):
         assert "Sánchez desmiente reunión por Praxis" in html, url
 
 
+def test_notas_editadas_muestran_oraciones_y_ocultan_las_menores(client, historia):
+    f = historia.fuentes.first()
+    snap = f.snapshots.first()
+    Cambio.objects.create(
+        fuente=f, antes=snap, despues=snap, tipo="cuerpo", clase="dato", cambia_sentido=0.9,
+        oraciones=[{"antes": "Habló en nombre de los trabajadores, dijo.", "despues": "Habló en nombre de las empresas, dijo.", "contexto": ""}],
+    )
+    Cambio.objects.create(
+        fuente=f, antes=snap, despues=snap, tipo="cuerpo", clase="menor", cambia_sentido=0.1,
+        oraciones=[{"antes": "Una errata en la nota.", "despues": "Una erata corregida en la nota.", "contexto": ""}],
+    )
+    html = client.get(reverse("archivo:cambios")).content.decode()
+    assert "los trabajadores," in html and "las empresas," in html
+    assert "cambia un dato" in html
+    assert "erata corregida" not in html
+    html = client.get(reverse("archivo:cambios") + "?menores=1").content.decode()
+    assert "erata corregida" in html
+    c = Cambio.objects.get(tipo="cuerpo", clase="dato")
+    html = client.get(reverse("archivo:cambio", args=[c.pk])).content.decode()
+    assert "las empresas," in html and "antes decía" in html
+
+
 def test_home_separa_hoy_y_ayer(client, historia):
     from datetime import timedelta
 
@@ -217,6 +239,10 @@ def test_cambio_dice_que_paso(client, historia):
 def test_frase_de_cambio_de_cuerpo(historia):
     cambio = Cambio.objects.first()
     cambio.tipo = "cuerpo"
+    assert "cambió un dato de la nota" in cambio.frase
+    cambio.clase = "agrega"
+    assert "agregó información a la nota" in cambio.frase
+    cambio.clase = ""  # registrados antes de la clasificación
     cambio.diff = [["=", "uno"], ["-", "dos"]]
     assert "sacó texto de la nota" in cambio.frase
     cambio.diff = [["=", "uno"], ["-", "dos"], ["+", "tres"]]

@@ -6,7 +6,8 @@ Decisiones tipadas (sí/no y score) sobre un registro.
 - LLMDecider: LLM barato vía LiteLLM en modo JSON (fallback).
 - FakeDecider: tests.
 
-Todas las decisiones devuelven un float en [0, 1] y se registran en
+Las decisiones sí/no y score devuelven un float en [0, 1]; las de opción
+(`elegir`) devuelven la probabilidad de cada opción. Todas se registran en
 `archivo.Decision` (con caché por pregunta + hash de entrada).
 
 Env: DECIDER=jev|llm|fake
@@ -21,8 +22,8 @@ import os
 logger = logging.getLogger(__name__)
 
 
-# Catálogo de preguntas. `tipo`: "noul" (probabilidad de sí) o "score"
-# (niveles 0..n-1, normalizado a 0..1).
+# Catálogo de preguntas. `tipo`: "noul" (probabilidad de sí), "score"
+# (niveles 0..n-1, normalizado a 0..1) o "opcion" (una de `opciones`).
 PREGUNTAS = {
     "interes_publico": {
         "tipo": "noul",
@@ -99,6 +100,33 @@ PREGUNTAS = {
             "Responder no si son correcciones de estilo, erratas o agregados menores."
         ),
     },
+    "tipo_de_cambio": {
+        "tipo": "opcion",
+        "instrucciones": (
+            "Un medio editó esta nota después de publicarla. Para cada oración "
+            "editada tenés la versión anterior, la nueva (vacía si se sacó, o "
+            "si se agregó la anterior está vacía) y la oración previa como "
+            "contexto. Si cambió el titular, también está. ¿Qué tipo de "
+            "edición es, mirando la más importante?"
+        ),
+        "opciones": {
+            "dato": (
+                "Cambia o corrige un dato: una cifra, un nombre, una fecha, un "
+                "lugar, un cargo, quién dijo qué o qué pasó."
+            ),
+            "agrega": "Agrega información nueva sobre el hecho: declaraciones, datos, contexto o una actualización.",
+            "quita": "Saca información que antes estaba en la nota.",
+            "encuadre": (
+                "Mismos datos con otro enfoque: cambia el énfasis del titular, "
+                "el tono o cómo se presenta a alguien."
+            ),
+            "menor": (
+                "No cambia lo que entiende el lector: estilo, erratas, "
+                "puntuación, orden, tiempos verbales («se realiza» → «se "
+                "realizó»), quitar «En vivo» o detalles sin importancia."
+            ),
+        },
+    },
     "tono_respaldado": {
         "tipo": "noul",
         "instrucciones": (
@@ -155,6 +183,9 @@ class Decider:
     def decidir(self, pregunta: str, estado: dict) -> float:
         raise NotImplementedError
 
+    def elegir(self, pregunta: str, estado: dict) -> dict[str, float]:
+        raise NotImplementedError
+
 
 class JevDecider(Decider):
     nombre = "jev"
@@ -179,6 +210,14 @@ class JevDecider(Decider):
         if p["tipo"] == "noul":
             return float(ans.noul)
         return float(ans.score) / (len(p["niveles"]) - 1)
+
+    def elegir(self, pregunta, estado):
+        from typesafe_sdk import Choice
+
+        p = PREGUNTAS[pregunta]
+        q = Choice(instructions=p["instrucciones"], criteria=p["opciones"])
+        resp = self.client.system_one(state=estado, questions={"q": q})
+        return {k: float(v) for k, v in resp.answers["q"].probabilities.items()}
 
 
 class LLMDecider(Decider):
@@ -220,6 +259,29 @@ class LLMDecider(Decider):
             len(p["niveles"]) - 1
         )
 
+    def elegir(self, pregunta, estado):
+        from litellm import completion
+
+        p = PREGUNTAS[pregunta]
+        opciones = "\n".join(f"{k}: {v}" for k, v in p["opciones"].items())
+        formato = (
+            f"Opciones:\n{opciones}\nRespondé solo JSON con la probabilidad de "
+            'cada opción, que sumen 1: {"p": {"<opción>": <probabilidad>, ...}}'
+        )
+        resp = completion(
+            model=self.modelo,
+            messages=[
+                {"role": "system", "content": p["instrucciones"] + "\n" + formato},
+                {"role": "user", "content": json.dumps(estado, ensure_ascii=False)},
+            ],
+            response_format={"type": "json_object"},
+            extra_body={"reasoning": {"effort": "low"}},
+        )
+        crudo = json.loads(resp.choices[0].message.content)["p"]
+        probs = {k: max(0.0, float(crudo.get(k, 0))) for k in p["opciones"]}
+        total = sum(probs.values()) or 1.0
+        return {k: v / total for k, v in probs.items()}
+
 
 class FakeDecider(Decider):
     """Devuelve `respuestas[pregunta]` (valor o callable(estado)), default 0.9."""
@@ -235,6 +297,14 @@ class FakeDecider(Decider):
         self.llamadas.append((pregunta, estado))
         r = self.respuestas.get(pregunta, self.default)
         return float(r(estado) if callable(r) else r)
+
+    def elegir(self, pregunta, estado):
+        """`respuestas[pregunta]`: una opción, un dict de probabilidades o un
+        callable(estado) que devuelve cualquiera de los dos. Default: la primera."""
+        self.llamadas.append((pregunta, estado))
+        r = self.respuestas.get(pregunta, next(iter(PREGUNTAS[pregunta]["opciones"])))
+        r = r(estado) if callable(r) else r
+        return dict(r) if isinstance(r, dict) else {r: 1.0}
 
 
 _override = None
@@ -269,3 +339,26 @@ def decidir(pregunta: str, estado: dict, usar_cache: bool = True) -> float:
         pregunta=pregunta, entrada_hash=entrada_hash, valor=valor, modelo=decider.nombre
     )
     return valor
+
+
+def elegir(pregunta: str, estado: dict, usar_cache: bool = True) -> dict[str, float]:
+    """Elige una opción y registra. Devuelve la probabilidad de cada opción."""
+    from archivo.models import Decision, sha256
+
+    entrada_hash = sha256(json.dumps(estado, sort_keys=True, ensure_ascii=False))
+    if usar_cache:
+        previa = Decision.objects.filter(
+            pregunta=pregunta, entrada_hash=entrada_hash
+        ).exclude(probabilidades={}).first()
+        if previa:
+            return previa.probabilidades
+    decider = get_decider()
+    probs = decider.elegir(pregunta, estado)
+    Decision.objects.create(
+        pregunta=pregunta,
+        entrada_hash=entrada_hash,
+        valor=max(probs.values(), default=0),
+        probabilidades=probs,
+        modelo=decider.nombre,
+    )
+    return probs

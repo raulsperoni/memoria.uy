@@ -32,7 +32,7 @@
   <section class="mt-10 border-2 border-black p-4">
     <h2 class="mono font-bold text-sm mb-2">Notas que cambiaron después de publicadas</h2>
     <ul class="space-y-3">{% for c in cambios %}{% include "archivo/_cambio_item.html" %}{% endfor %}</ul>
-    <a href="{% url 'archivo:cambios' %}?sentido=1" class="mono text-xs underline mt-3 inline-block">ver todas →</a>
+    <a href="{% url 'archivo:cambios' %}" class="mono text-xs underline mt-3 inline-block">ver todas →</a>
   </section>
   {% endif %}
 
