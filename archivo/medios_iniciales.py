@@ -5,7 +5,7 @@ EXCLUIDAS_COMUNES = [
     "/deportes", "/deporte/", "/futbol", "/espectaculos", "/entretenimiento",
     "/farandula", "/horoscopo", "/recetas", "/gastronomia", "/tecnologia/gaming",
     "/autos", "/turismo", "/moda", "/tendencias", "/videos", "/fotogalerias",
-    "/clasificados", "/necrologicas", "/quiniela", "/cinco-de-oro",
+    "/clasificados", "/necrologicas", "/quiniela", "/cinco-de-oro", "/humor",
 ]
 
 MEDIOS = [

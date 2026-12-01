@@ -33,6 +33,7 @@ poetry run python manage.py probar_archivo URL [URL ...]
 poetry run python manage.py armar_jornada
 poetry run python manage.py tonos_backfill --contar
 poetry run python manage.py limpiar_textos        # avisos repetidos de cada medio; --aplicar para guardar
+poetry run python manage.py purgar_secciones      # saca notas de secciones excluidas que ya entraron; --aplicar para guardar
 
 # Tailwind
 poetry run python manage.py tailwind start

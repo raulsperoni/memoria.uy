@@ -555,3 +555,40 @@ def test_si_jev_falla_no_queda_un_cambio_sin_clasificar(fakes, medios):
     f = Fuente.objects.get(pk=f.pk)
     cambio = pipeline.recrawl(f)
     assert cambio is not None and cambio.clase == "dato" and cambio.relevante
+
+
+def test_purgar_seccion_humor(fakes, medios):
+    from django.core.management import call_command
+
+    from core.models import Entidad
+
+    ext, _ = fakes
+    a, b = medios
+    real = _extraida(ext, a, "/politica/praxis", "Sánchez y Praxis", TEXTO_PRAXIS)
+    humor = _extraida(ext, b, "/humor/articulo/praxis", "Sánchez confiesa que es otro", TEXTO_PRAXIS)
+    h = pipeline.agrupar(real)
+    pipeline.agrupar(humor)
+    humor.refresh_from_db()
+    assert humor.historia_id == h.pk
+    pipeline.procesar_historia(h)
+    sola = _extraida(ext, b, "/humor/articulo/otra", "Nota inventada", "Texto sin relación. " * 20)
+    h2 = pipeline.agrupar(sola)
+    pipeline.procesar_historia(h2)
+    falsa = Entidad.objects.create(nombre="Persona Inventada")
+
+    b.secciones_excluidas = ["/humor"]
+    b.save()
+    call_command("purgar_secciones")
+    humor.refresh_from_db()
+    assert humor.estado != "descartada"
+
+    call_command("purgar_secciones", "--aplicar")
+    humor.refresh_from_db()
+    assert humor.estado == "descartada" and humor.historia is None
+    h.refresh_from_db()
+    assert h.procesada_en is not None
+    assert list(h.fuentes.all()) == [real]
+    assert not Hecho.objects.filter(historia=h, fuentes=humor).exists()
+    assert not Historia.objects.filter(pk=h2.pk).exists()
+    assert not Entidad.objects.filter(pk=falsa.pk).exists()
+

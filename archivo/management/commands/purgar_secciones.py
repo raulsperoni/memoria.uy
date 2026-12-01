@@ -1,0 +1,42 @@
+"""Saca las fuentes que entraron antes de que su sección se excluyera (p.ej.
+notas de humor tomadas como reales). Reprocesa sus historias con las fuentes
+que quedan (una llamada al LLM cada una), u oculta las que se quedan sin
+fuentes, y borra las entidades que quedan sin hechos, proposiciones ni tonos.
+Sin --aplicar solo lista lo que haría."""
+
+from django.core.management.base import BaseCommand
+
+from archivo.models import Fuente
+from archivo.pipeline import en_seccion_excluida, entidades_huerfanas, rehacer_historia, sacar_fuente
+
+
+class Command(BaseCommand):
+    help = "Saca las fuentes de secciones excluidas y rehace sus historias"
+
+    def add_arguments(self, parser):
+        parser.add_argument("--aplicar", action="store_true", help="Guardar los cambios")
+
+    def handle(self, *args, aplicar=False, **opts):
+        fuentes = [
+            f
+            for f in Fuente.objects.exclude(estado="descartada").select_related("medio", "historia")
+            if en_seccion_excluida(f)
+        ]
+        historias = {}
+        for f in fuentes:
+            h = f.historia
+            self.stdout.write(f"#{f.pk} {f.url}" + (f"\n    historia {h.pk}: {h.titulo}" if h else ""))
+            if aplicar:
+                sacar_fuente(f, "sección excluida")
+            if h:
+                historias[h.pk] = h
+        verbo = "Sacadas" if aplicar else "Se sacarían"
+        self.stdout.write(self.style.SUCCESS(f"{verbo}: {len(fuentes)} fuentes, {len(historias)} historias"))
+        if not aplicar:
+            return
+        for h in historias.values():
+            self.stdout.write(f"historia {h.pk}: {rehacer_historia(h)}")
+        huerfanas = entidades_huerfanas()
+        for e in huerfanas:
+            self.stdout.write(f"entidad borrada: {e.pk} {e.nombre}")
+        huerfanas.delete()
