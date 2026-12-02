@@ -35,15 +35,19 @@ def _guardar_voto(voter, proposicion, opinion, prediccion=None, jornada=None):
         return VotoProposicion.objects.get(filtro, proposicion=proposicion), False
 
 
-def _hechos_contexto(historia, n=3):
-    """Los primeros hechos verificados de la historia, cada uno con los medios
-    que lo respaldan, para el «¿de qué se trata?» de la frase."""
+def _contexto(proposicion, n=3):
+    """El «¿de qué se trata?» de la frase: el título y los hechos de los que
+    salió, fijados al publicarla (0020). Las frases anteriores a ese cambio
+    usan la historia como está hoy."""
+    if proposicion.contexto:
+        return proposicion.contexto["titulo"], proposicion.contexto["hechos"][:n]
+    historia = proposicion.historia
     hechos = list(
         historia.hechos.filter(oculto=False).prefetch_related("hechofuente_set__fuente__medio")[:n]
     )
     for h in hechos:
         h.medios = list(dict.fromkeys(hf.fuente.medio.nombre for hf in h.hechofuente_set.all()))
-    return hechos
+    return historia.titulo, hechos
 
 
 def _ctx_paso(voter, jornada, items=None):
@@ -60,8 +64,8 @@ def _ctx_paso(voter, jornada, items=None):
         "n": i + 1,
         "total": len(items),
         "buckets": BUCKETS,
-        "hechos": _hechos_contexto(items[i].proposicion.historia),
     }
+    ctx["titulo_contexto"], ctx["hechos"] = _contexto(items[i].proposicion)
     if i > 0:
         previo = items[i - 1]
         voto = votos[previo.proposicion_id]

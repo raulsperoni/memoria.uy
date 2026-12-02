@@ -25,14 +25,6 @@ from archivo.providers import get_embedder
 from archivo.providers.decide import decidir
 
 
-def _centroide(embs):
-    if not embs:
-        return []
-    c = [sum(xs) / len(embs) for xs in zip(*embs)]
-    norma = sum(x * x for x in c) ** 0.5 or 1.0
-    return [x / norma for x in c]
-
-
 def _corto(t, n=75):
     return t if len(t) <= n else t[: n - 1] + "…"
 
@@ -130,9 +122,8 @@ class Command(BaseCommand):
         for hid in por_historia:
             h = Historia.objects.get(pk=hid)
             restantes = list(h.fuentes.all())
-            embs = [x.embedding for x in restantes if x.embedding]
-            h.centroide = _centroide(embs)
-            h.n_embeddings = len(embs)
+            if h.ancla_id not in {x.pk for x in restantes}:
+                h.ancla = pipeline.elegir_ancla(restantes)
             fechas = [x.publicada_en for x in restantes if x.publicada_en]
             if fechas:
                 h.ultima_fuente_en = max(fechas)

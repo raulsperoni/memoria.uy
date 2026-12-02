@@ -284,3 +284,23 @@ def test_contexto_trae_hechos(client, props):
     assert "Un hecho verificado" in html
     assert "Un hecho oculto" not in html
     assert "Ahora adiviná" in html
+
+
+def test_frase_vieja_de_una_historia_larga_no_entra(props):
+    # La historia tuvo una nota hoy, pero la frase es de hace una semana (0020).
+    vieja = _prop(98, "internacional", 0.9, n_medios=9)
+    Proposicion.objects.filter(pk=vieja.pk).update(creada_en=timezone.now() - timedelta(days=7))
+    assert vieja.pk not in {p.pk for p in logica.candidatas(timezone.localdate())}
+
+
+def test_el_juego_muestra_el_contexto_fijado_de_la_frase(client, props):
+    j = logica.armar_jornada()
+    p = j.items_ordenados()[0].proposicion
+    p.contexto = {"titulo": "Título de cuando salió la frase", "hechos": [
+        {"texto": "Hecho del que salió", "disputado": False, "medios": ["Diario A"]},
+    ]}
+    p.save()
+    Historia.objects.filter(pk=p.historia_id).update(titulo="La historia cambió de tema")
+    html = client.get(reverse("juego:hoy")).content.decode()
+    assert "Título de cuando salió la frase" in html and "Hecho del que salió" in html
+    assert "La historia cambió de tema" not in html

@@ -10,6 +10,7 @@ from django.db.models import Count, Q
 from django.utils import timezone
 
 from archivo.models import Proposicion
+from archivo.pipeline import con_medios_recientes
 
 from .models import Jornada, JornadaItem, VotoProposicion, bucket_de
 
@@ -26,23 +27,27 @@ DIVISIVIDAD_CONSENSO = 0.35
 
 
 def _score(p: Proposicion) -> float:
-    return (p.historia.n_medios or 1) * (0.5 + (p.divisividad or 0))
+    # Cobertura reciente, no acumulada: una historia de dos semanas no le gana
+    # a la de ayer por los medios que tuvo al principio (0020).
+    return max(p.medios_recientes, 1) * (0.5 + (p.divisividad or 0))
 
 
 def candidatas(fecha, horas=48):
     hasta = datetime.combine(fecha, time(6, 0), tzinfo=timezone.get_current_timezone())
     desde = hasta - timedelta(hours=horas)
     usadas = JornadaItem.objects.values("proposicion_id")
-    return (
+    qs = (
         Proposicion.objects.filter(
             estado="publicada",
             calidad__gte=CALIDAD_MIN,
+            creada_en__gte=desde,
             historia__ultima_fuente_en__gte=desde,
             historia__ultima_fuente_en__lt=hasta + timedelta(hours=18),
         )
         .exclude(pk__in=usadas)
         .select_related("historia")
     )
+    return con_medios_recientes(qs, prefijo="historia__", ahora=hasta)
 
 
 def recurrente(fecha):
