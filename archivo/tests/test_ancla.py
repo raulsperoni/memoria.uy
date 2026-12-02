@@ -75,7 +75,8 @@ def test_historia_asentada_solo_suma_procedencia(fakes, medios):
     a, b = medios
     h = _historia_procesada(ext, medios)
     titulo, hechos = h.titulo, list(h.hechos.values_list("texto", flat=True))
-    Historia.objects.filter(pk=h.pk).update(primera_fuente_en=timezone.now() - timedelta(hours=30))
+    hace = timezone.now() - timedelta(hours=30)
+    Historia.objects.filter(pk=h.pk).update(primera_fuente_en=hace, creada_en=hace)
     h.refresh_from_db()
     tercera = Medio.objects.create(nombre="Diario C", slug="c", dominio="c.uy")
     nueva = _nota(tercera, "/x", "Otra nota del mismo hecho", h.ancla.embedding, historia=h)
@@ -180,3 +181,75 @@ def test_separar_historias_saca_la_nota_de_otro_hecho(fakes, medios):
     assert otra.historia_id not in (None, h.pk)
     assert otra.historia.ancla_id == otra.pk
     assert h.fuentes.count() == 2
+
+
+def test_separar_no_deja_notas_sin_historia(fakes, medios, monkeypatch):
+    _, dec = fakes
+    a, b = medios
+    dec.respuestas["mismo_hecho"] = 0.1
+    h = Historia.objects.create(titulo="Roqueta", primera_fuente_en=timezone.now() - timedelta(hours=40))
+    ancla = _nota(a, "/a", "Roqueta electa en el BPS", A, horas=40, historia=h)
+    h.ancla = ancla
+    h.save()
+    bajada = _nota(b, "/b", "Nota que el medio bajó", B, horas=30, historia=h)
+    Fuente.objects.filter(pk=bajada.pk).update(estado="despublicada")
+    rompe = _nota(a, "/c", "Lustemberg y la censura", B, horas=20, historia=h)
+
+    def falla(*args, **kwargs):
+        raise RuntimeError("Jev caído")
+
+    monkeypatch.setattr(pipeline, "agrupar", falla)
+    monkeypatch.setattr(pipeline, "rehacer_historia", lambda h: "no se llamó")
+    out = StringIO()
+    call_command("separar_historias", "--aplicar", stdout=out)
+    assert "Nota que el medio bajó" not in out.getvalue()  # despublicada: no se evalúa
+    assert "se queda en" in out.getvalue()
+    for f in (bajada, rompe):
+        f.refresh_from_db()
+        assert f.historia_id == h.pk
+
+
+def test_separar_ignora_historias_con_ancla_sin_embedding(fakes, medios):
+    a, b = medios
+    h = Historia.objects.create(titulo="Sin embeddings")
+    ancla = _nota(a, "/a", "Ancla", [], historia=h)
+    h.ancla = ancla
+    h.save()
+    _nota(b, "/b", "Otra", B, historia=h)
+    out = StringIO()
+    call_command("separar_historias", "--aplicar", stdout=out)
+    assert "Salen 0" in out.getvalue()
+    assert h.fuentes.count() == 2
+
+
+def test_nota_tardia_no_nace_asentada(fakes, medios):
+    a, _ = medios
+    h = Historia.objects.create(primera_fuente_en=timezone.now() - timedelta(hours=30), procesada_en=timezone.now())
+    assert not pipeline.asentada(h)
+    Historia.objects.filter(pk=h.pk).update(creada_en=timezone.now() - timedelta(hours=25))
+    h.refresh_from_db()
+    assert pipeline.asentada(h)
+
+
+def test_fusion_con_ancla_mas_vieja_reescribe_la_historia(fakes, medios):
+    _, dec = fakes
+    a, b = medios
+    dec.respuestas["mismo_hecho"] = 0.1
+    nueva = _nota(b, "/n", "Segunda nota", B, horas=1)
+    h_vieja = pipeline.agrupar(nueva)
+    Historia.objects.filter(pk=h_vieja.pk).update(procesada_en=timezone.now())
+    tardia = _nota(a, "/v", "Primera nota, llegó tarde", A, horas=5)
+    pipeline.agrupar(tardia)
+    Decision.objects.all().delete()
+    dec.respuestas["mismo_hecho"] = 0.9
+    assert pipeline.fusionar_duplicadas() == 1
+    queda = Historia.objects.get()
+    assert queda.ancla_id == tardia.pk and queda.procesada_en is None
+
+
+def test_nota_sin_fecha_cuenta_por_cuando_se_descubrio(fakes, medios):
+    a, _ = medios
+    h = Historia.objects.create(titulo="Sin fecha", slug="sin-fecha", procesada_en=timezone.now())
+    f = _nota(a, "/s", "sin fecha", A, historia=h)
+    Fuente.objects.filter(pk=f.pk).update(publicada_en=None)
+    assert pipeline.historias_top()[0].medios_recientes == 1

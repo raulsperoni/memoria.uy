@@ -47,7 +47,8 @@ def candidatas(fecha, horas=48):
         .exclude(pk__in=usadas)
         .select_related("historia")
     )
-    return con_medios_recientes(qs, prefijo="historia__", ahora=hasta)
+    # Mismo borde que el filtro de arriba: para una fecha pasada no cuentan notas posteriores.
+    return con_medios_recientes(qs, prefijo="historia__", ahora=hasta + timedelta(hours=18))
 
 
 def recurrente(fecha):

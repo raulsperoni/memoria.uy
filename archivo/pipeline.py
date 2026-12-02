@@ -407,7 +407,7 @@ def pertenece(fuente: Fuente, historia: Historia, sim: float | None = None) -> b
     return mismo_hecho(historia.ancla, fuente) >= 0.5
 
 
-def _candidatas_agrupar(fuente, reagrupar):
+def _candidatas_agrupar(fuente, reagrupar, excluir=None):
     if not reagrupar:
         desde = timezone.now() - timedelta(hours=VENTANA_HISTORIA_HORAS)
         return Historia.objects.filter(estado="abierta", ultima_fuente_en__gte=desde)
@@ -416,10 +416,10 @@ def _candidatas_agrupar(fuente, reagrupar):
     ventana = timedelta(hours=VENTANA_HISTORIA_HORAS)
     return Historia.objects.filter(
         ancla__publicada_en__gte=t - ventana, ancla__publicada_en__lte=t + ventana
-    ).exclude(pk=fuente.historia_id or 0)
+    ).exclude(pk=excluir or 0)
 
 
-def agrupar(fuente: Fuente, reagrupar: bool = False) -> Historia | None:
+def agrupar(fuente: Fuente, reagrupar: bool = False, excluir: int | None = None) -> Historia | None:
     """Asigna la nota a la historia de su hecho, o abre una nueva con la nota
     como ancla. Con reagrupar=True (comando separar_historias) busca entre las
     historias de la época de la nota y no la marca como reciente."""
@@ -436,7 +436,7 @@ def agrupar(fuente: Fuente, reagrupar: bool = False) -> Historia | None:
         fuente.embedding = get_embedder().embed([_texto_para_embedding(fuente)])[0]
         registrar_uso("embed", "embed")
 
-    candidatas = _candidatas_agrupar(fuente, reagrupar).select_related("ancla")
+    candidatas = _candidatas_agrupar(fuente, reagrupar, excluir).select_related("ancla")
     ranking = sorted(
         ((coseno(fuente.embedding, emb), h) for h in candidatas if (emb := _ancla_emb(h))),
         key=lambda t: -t[0],
@@ -496,10 +496,11 @@ def _entidad(nombre, tipo="otro"):
 
 
 def asentada(historia: Historia, ahora=None) -> bool:
+    """Se cuenta desde la nota más vieja o desde que la historia existe, lo
+    último: una nota que llega con un día de atraso no nace asentada."""
     ahora = ahora or timezone.now()
-    return bool(historia.procesada_en) and historia.primera_fuente_en <= ahora - timedelta(
-        hours=ASENTADA_HORAS()
-    )
+    desde = max(historia.primera_fuente_en, historia.creada_en or historia.primera_fuente_en)
+    return bool(historia.procesada_en) and desde <= ahora - timedelta(hours=ASENTADA_HORAS())
 
 
 def sumar_procedencia(historia: Historia, fuentes) -> None:
@@ -758,15 +759,19 @@ def proposicion_repetida(prop: Proposicion) -> Proposicion | None:
 def con_medios_recientes(qs, prefijo="", ahora=None):
     """Anota `medios_recientes`: medios con una nota en las últimas
     VENTANA_MEDIOS_HORAS. La cobertura acumulada (n_medios) premiaba a las
-    historias largas aunque hoy solo las nombre una columna (0020)."""
+    historias largas aunque hoy solo las nombre una columna (0020). Una nota
+    sin fecha de publicación cuenta por cuándo la descubrimos."""
     from django.db.models import Count
 
-    desde = (ahora or timezone.now()) - timedelta(hours=VENTANA_MEDIOS_HORAS)
+    hasta = ahora or timezone.now()
+    desde = hasta - timedelta(hours=VENTANA_MEDIOS_HORAS)
+    f = f"{prefijo}fuentes__"
+    en_ventana = Q(**{f"{f}publicada_en__gte": desde, f"{f}publicada_en__lte": hasta}) | Q(
+        **{f"{f}publicada_en__isnull": True, f"{f}descubierta_en__gte": desde, f"{f}descubierta_en__lte": hasta}
+    )
     return qs.annotate(
         medios_recientes=Count(
-            f"{prefijo}fuentes__medio",
-            filter=Q(**{f"{prefijo}fuentes__publicada_en__gte": desde, f"{prefijo}fuentes__medio__tipo": "medio"}),
-            distinct=True,
+            f"{f}medio", filter=en_ventana & Q(**{f"{f}medio__tipo": "medio"}), distinct=True
         )
     )
 
@@ -1049,6 +1054,9 @@ def fusionar_duplicadas() -> int:
                 ):
                     vieja.ancla = nueva.ancla
                     vieja.primera_fuente_en = nueva.primera_fuente_en
+                    # Cambió la nota que define la historia: el próximo
+                    # proceso la reescribe aunque estuviera asentada.
+                    vieja.procesada_en = None
                 vieja.recalcular_n_medios()
                 vieja.save()
                 nueva.delete()
