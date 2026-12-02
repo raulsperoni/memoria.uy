@@ -575,6 +575,8 @@ def test_purgar_seccion_humor(fakes, medios):
     h2 = pipeline.agrupar(sola)
     pipeline.procesar_historia(h2)
     falsa = Entidad.objects.create(nombre="Persona Inventada")
+    Hecho.objects.create(historia=h2, texto="Hecho inventado").entidades.add(falsa)
+    ajena = Entidad.objects.create(nombre="Sin hechos pero ajena")
 
     b.secciones_excluidas = ["/humor"]
     b.save()
@@ -591,4 +593,5 @@ def test_purgar_seccion_humor(fakes, medios):
     assert not Hecho.objects.filter(historia=h, fuentes=humor).exists()
     assert not Historia.objects.filter(pk=h2.pk).exists()
     assert not Entidad.objects.filter(pk=falsa.pk).exists()
+    assert Entidad.objects.filter(pk=ajena.pk).exists()
 

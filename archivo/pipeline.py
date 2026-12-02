@@ -287,8 +287,22 @@ def rehacer_historia(historia: Historia) -> str:
     return "reprocesada"
 
 
-def entidades_huerfanas():
-    return Entidad.objects.filter(hechos__isnull=True, proposiciones__isnull=True, tonos__isnull=True)
+def entidades_de(historias, fuentes) -> set[int]:
+    """Entidades que tocan estas historias o fuentes: las únicas que una purga
+    puede dejar huérfanas."""
+    return set(
+        Entidad.objects.filter(
+            Q(hechos__historia__in=historias)
+            | Q(proposiciones__historia__in=historias)
+            | Q(tonos__fuente__in=fuentes)
+        ).values_list("pk", flat=True)
+    )
+
+
+def entidades_huerfanas(ids):
+    return Entidad.objects.filter(
+        pk__in=ids, hechos__isnull=True, proposiciones__isnull=True, tonos__isnull=True
+    )
 
 
 # ---------------------------------------------------------------------------
