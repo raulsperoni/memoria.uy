@@ -12,7 +12,8 @@ identidad fija:
   de duda (0,45–0,75) y Jev dice que cuenta el mismo hecho que la ancla.
   Antes se comparaba con un promedio de todas las notas y Jev miraba la nota
   más nueva. La fusión de historias duplicadas compara anclas.
-- **Se asienta.** A las 24 h de la primera nota (`ASENTADA_HORAS`), una nota
+- **Se asienta.** A las 24 h de la primera nota, o de que la historia se
+  creó si la nota llegó tarde (`ASENTADA_HORAS`), una nota
   nueva ya no reescribe título, resumen ni hechos. Solo se suma como fuente
   de los hechos que respalda. Antes de eso, el LLM lee una nota por medio,
   la más parecida a la ancla (antes, la más larga).
@@ -63,5 +64,11 @@ historias cae entre 0,40 y 0,55: por eso el piso de duda sube de 0,40 a
   el hecho es nuevo, Jev debería separarlo en otra historia.
 - `procesar_historia(h, completa=True)` reescribe aunque esté asentada: lo
   usan `rehacer_historia` y la acción «Reprocesar» del admin.
+- Si una fusión trae una ancla más vieja, la historia se reescribe entera en
+  el siguiente proceso.
 - `manage.py separar_historias` revisa cada nota contra la ancla con la
   misma regla y reagrupa las que no pertenecen. Sin `--aplicar` solo lista.
+  Mueve nota por nota: si Jev o el LLM fallan, la nota se queda donde estaba.
+  No toca historias cuya ancla no tiene embedding ni notas que no se pueden
+  reagrupar (despublicadas, sin texto). Lista las frases con votos que no
+  tienen contexto propio, para revisarlas a mano.
