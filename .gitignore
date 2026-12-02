@@ -60,3 +60,4 @@ control/celery.pidbox.exchange
 control/celery.pidbox.exchange
 
 staticfiles/
+.coverage

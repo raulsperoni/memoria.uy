@@ -213,7 +213,7 @@ def filtrar(fuente: Fuente) -> bool:
     medio = fuente.medio
     path = urlparse(fuente.url).path.lower()
 
-    if any(p in path for p in medio.secciones_excluidas):
+    if en_seccion_excluida(fuente):
         return _descartar(fuente, "sección excluida")
     if medio.secciones_incluidas and not any(
         p in path for p in medio.secciones_incluidas
@@ -238,6 +238,71 @@ def filtrar(fuente: Fuente) -> bool:
     if fuente.interes < UMBRAL_INTERES():
         return _descartar(fuente, f"interés {fuente.interes:.2f}")
     return True
+
+
+def en_seccion_excluida(fuente: Fuente) -> bool:
+    path = urlparse(fuente.url).path.lower()
+    return any(p in path for p in fuente.medio.secciones_excluidas)
+
+
+def sacar_fuente(fuente: Fuente, motivo: str) -> Historia | None:
+    """Descarta una fuente que ya entró (p.ej. una nota de humor): saca su
+    procedencia, sus tonos y la desvincula de su historia. Devuelve la
+    historia, que hay que reprocesar u ocultar."""
+    historia = fuente.historia
+    with transaction.atomic():
+        HechoFuente.objects.filter(fuente=fuente).delete()
+        fuente.tonos.all().delete()
+        fuente.historia = None
+        fuente.estado = "descartada"
+        fuente.motivo_descarte = motivo[:255]
+        fuente.proximo_recrawl = None
+        fuente.save(update_fields=["historia", "estado", "motivo_descarte", "proximo_recrawl"])
+    return historia
+
+
+def rehacer_historia(historia: Historia) -> str:
+    """Después de sacarle fuentes: reprocesa con las que quedan, o la oculta
+    si no queda ninguna. Las proposiciones con votos o jornada no se borran."""
+    historia.recalcular_n_medios()
+    restantes = list(historia.fuentes.filter(estado__in=["extraida", "procesada"]))
+    if not restantes:
+        if proposiciones_fijas(historia).exists():
+            historia.hechos.all().delete()
+            historia.procesada_en = None
+            historia.save(update_fields=["n_medios", "procesada_en"])
+            return "oculta"
+        historia.delete()
+        return "borrada"
+    embs = [f.embedding for f in restantes if f.embedding]
+    if embs:
+        historia.centroide = [sum(v) / len(embs) for v in zip(*embs)]
+        historia.n_embeddings = len(embs)
+    historia.relevancia = None
+    historia.save(update_fields=["n_medios", "centroide", "n_embeddings", "relevancia"])
+    if not procesar_historia(historia):
+        historia.procesada_en = None
+        historia.save(update_fields=["procesada_en"])
+        return "oculta"
+    return "reprocesada"
+
+
+def entidades_de(historias, fuentes) -> set[int]:
+    """Entidades que tocan estas historias o fuentes: las únicas que una purga
+    puede dejar huérfanas."""
+    return set(
+        Entidad.objects.filter(
+            Q(hechos__historia__in=historias)
+            | Q(proposiciones__historia__in=historias)
+            | Q(tonos__fuente__in=fuentes)
+        ).values_list("pk", flat=True)
+    )
+
+
+def entidades_huerfanas(ids):
+    return Entidad.objects.filter(
+        pk__in=ids, hechos__isnull=True, proposiciones__isnull=True, tonos__isnull=True
+    )
 
 
 # ---------------------------------------------------------------------------

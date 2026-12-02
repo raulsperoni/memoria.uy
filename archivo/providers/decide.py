@@ -43,7 +43,8 @@ PREGUNTAS = {
                 "Deportes, espectáculos, celebridades, cultura y ciencia de "
                 "divulgación, estilo de vida, recetas, eventos y agenda, crímenes "
                 "individuales (rapiñas, accidentes) sin dimensión política, "
-                "noticias de otros países sin vínculo con Uruguay."
+                "noticias de otros países sin vínculo con Uruguay. Humor, "
+                "sátira y parodia: notas inventadas que imitan una noticia."
             ),
         },
     },
