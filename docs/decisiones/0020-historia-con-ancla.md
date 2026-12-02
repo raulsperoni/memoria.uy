@@ -1,6 +1,6 @@
 # 0020 — Una historia tiene ancla y se asienta
 
-*Fecha: 2026-12-02 · Estado: vigente · Commits: (ver PR)*
+*Fecha: 2026-12-02 · Estado: vigente · Commits: c1e4ad8*
 
 ## Decisión
 
