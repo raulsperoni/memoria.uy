@@ -5,16 +5,24 @@ from django.contrib.auth.models import User
 from django.urls import reverse
 from django.utils import timezone
 
-from archivo.models import Historia, Proposicion
+from archivo.models import Fuente, Historia, Medio, Proposicion
 from juego import logica
 from juego.models import Jornada, JornadaItem, VotoProposicion, bucket_de
 
 
-def _prop(i, categoria="politica", div=0.6, calidad=0.9, n_medios=2, tema=""):
+def _prop(i, categoria="politica", div=0.6, calidad=0.9, n_medios=2, tema="", horas=2):
+    """Una frase de una historia con notas de `n_medios` medios, publicadas
+    hace `horas` horas."""
     h = Historia.objects.create(
         titulo=f"Historia {i}", slug=f"historia-{i}", resumen="r", categoria=categoria,
         n_medios=n_medios, procesada_en=timezone.now(),
     )
+    for m in range(n_medios):
+        medio, _ = Medio.objects.get_or_create(slug=f"m{m}", defaults={"nombre": f"Medio {m}", "dominio": f"m{m}.uy"})
+        Fuente.objects.create(
+            medio=medio, historia=h, url=f"https://m{m}.uy/{i}", titulo="t", estado="procesada",
+            publicada_en=timezone.now() - timedelta(hours=horas),
+        )
     return Proposicion.objects.create(
         historia=h, texto=f"Proposición {i}", estado="publicada", calidad=calidad, divisividad=div, tema=tema
     )
@@ -284,3 +292,34 @@ def test_contexto_trae_hechos(client, props):
     assert "Un hecho verificado" in html
     assert "Un hecho oculto" not in html
     assert "Ahora adiviná" in html
+
+
+def test_frase_vieja_de_una_historia_larga_no_entra(props):
+    # La historia tuvo una nota hoy, pero la frase es de hace una semana (0020).
+    vieja = _prop(98, "internacional", 0.9, n_medios=9)
+    Proposicion.objects.filter(pk=vieja.pk).update(creada_en=timezone.now() - timedelta(days=7))
+    assert vieja.pk not in {p.pk for p in logica.candidatas(timezone.localdate())}
+
+
+def test_el_juego_muestra_el_contexto_fijado_de_la_frase(client, props):
+    j = logica.armar_jornada()
+    p = j.items_ordenados()[0].proposicion
+    p.contexto = {"titulo": "Título de cuando salió la frase", "hechos": [
+        {"texto": "Hecho del que salió", "disputado": False, "medios": ["Diario A"]},
+    ]}
+    p.save()
+    Historia.objects.filter(pk=p.historia_id).update(titulo="La historia cambió de tema")
+    html = client.get(reverse("juego:hoy")).content.decode()
+    assert "Título de cuando salió la frase" in html and "Hecho del que salió" in html
+    assert "La historia cambió de tema" not in html
+
+
+def test_la_cobertura_reciente_ordena_la_jornada(db):
+    # Misma divisividad: gana la historia con más medios en las últimas 48 h,
+    # no la que tuvo más medios hace días.
+    vieja = _prop(1, "politica", 0.5, n_medios=5, horas=24 * 5)
+    Historia.objects.filter(pk=vieja.historia_id).update(ultima_fuente_en=timezone.now())
+    reciente = _prop(2, "economia", 0.5, n_medios=2)
+    _prop(3, "sociedad", 0.5, n_medios=1)
+    pool = sorted(logica.candidatas(timezone.localdate()), key=logica._score, reverse=True)
+    assert [p.pk for p in pool][:2] == [reciente.pk, vieja.pk]

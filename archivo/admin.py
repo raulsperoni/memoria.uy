@@ -281,10 +281,10 @@ class HistoriaAdmin(admin.ModelAdmin):
     search_fields = ("titulo", "resumen", "slug")
     date_hierarchy = "ultima_fuente_en"
     readonly_fields = (
-        "slug", "n_medios", "n_embeddings", "relevancia", "primera_fuente_en",
+        "slug", "n_medios", "relevancia", "primera_fuente_en",
         "ultima_fuente_en", "procesada_en", "creada_en",
     )
-    exclude = ("centroide",)
+    raw_id_fields = ("ancla",)
     inlines = [HechoInline, ProposicionInline, FuenteInline]
     actions = ["reprocesar", "cerrar", "reabrir"]
     show_full_result_count = False
@@ -320,7 +320,7 @@ class HistoriaAdmin(admin.ModelAdmin):
         ok = 0
         for h in queryset[:10]:
             try:
-                ok += bool(pipeline.procesar_historia(h))
+                ok += bool(pipeline.procesar_historia(h, completa=True))
             except Exception as e:
                 self.message_user(request, f"{h}: falló ({e}).", messages.ERROR)
         self.message_user(request, f"{ok} historias reprocesadas (máximo 10 por vez).")

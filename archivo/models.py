@@ -77,8 +77,14 @@ class Historia(models.Model):
     primera_fuente_en = models.DateTimeField(default=timezone.now, db_index=True)
     ultima_fuente_en = models.DateTimeField(default=timezone.now)
     n_medios = models.PositiveIntegerField(default=0)
-    centroide = models.JSONField(default=list, blank=True)
-    n_embeddings = models.PositiveIntegerField(default=0)
+    ancla = models.ForeignKey(
+        "Fuente",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        help_text="Primera nota: define de qué hecho trata la historia (docs/decisiones/0020)",
+    )
     estado = models.CharField(max_length=10, choices=ESTADOS, default="abierta")
     relevancia = models.FloatField(
         null=True, blank=True, help_text="Decisión tipada: ¿vale una historia?"
@@ -380,6 +386,11 @@ class Proposicion(models.Model):
         "core.Entidad", blank=True, related_name="proposiciones"
     )
     tema = models.CharField(max_length=80, blank=True, db_index=True)
+    contexto = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Título y hechos de los que salió la frase, fijados al publicarla",
+    )
     divisividad = models.FloatField(null=True, blank=True)
     calidad = models.FloatField(null=True, blank=True)
     estado = models.CharField(

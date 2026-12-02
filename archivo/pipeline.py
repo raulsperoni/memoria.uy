@@ -64,8 +64,12 @@ UMBRAL_CALIDAD = lambda: env_float("UMBRAL_CALIDAD", 0.6)  # noqa: E731
 RATIO_RECORTE = lambda: env_float("RATIO_RECORTE", 0.6)  # noqa: E731
 UMBRAL_MISMA_PROPOSICION = lambda: env_float("UMBRAL_MISMA_PROPOSICION", 0.5)  # noqa: E731
 SIM_MISMA = lambda: env_float("SIM_MISMA_HISTORIA", 0.75)  # noqa: E731
-SIM_DUDA = lambda: env_float("SIM_DUDA_HISTORIA", 0.40)  # noqa: E731
+SIM_DUDA = lambda: env_float("SIM_DUDA_HISTORIA", 0.45)  # noqa: E731
 MAX_CANDIDATAS_DUDA = 3
+# Pasado este tiempo desde la primera nota, la historia se asienta: las notas
+# nuevas solo suman procedencia (docs/decisiones/0020).
+ASENTADA_HORAS = lambda: env_int("ASENTADA_HORAS", 24)  # noqa: E731
+VENTANA_MEDIOS_HORAS = 48
 MAX_EXTRACCIONES_DIA = lambda: env_int("MAX_EXTRACCIONES_DIA", 150)  # noqa: E731
 MAX_EDAD_HORAS = lambda: env_int("MAX_EDAD_HORAS", 48)  # noqa: E731
 VENTANA_HISTORIA_HORAS = 72
@@ -261,6 +265,12 @@ def sacar_fuente(fuente: Fuente, motivo: str) -> Historia | None:
     return historia
 
 
+def elegir_ancla(fuentes):
+    """La nota más vieja con embedding (o la más vieja, si ninguna tiene)."""
+    fuentes = sorted(fuentes, key=lambda f: (not f.embedding, f.publicada_en or f.descubierta_en))
+    return fuentes[0] if fuentes else None
+
+
 def rehacer_historia(historia: Historia) -> str:
     """Después de sacarle fuentes: reprocesa con las que quedan, o la oculta
     si no queda ninguna. Las proposiciones con votos o jornada no se borran."""
@@ -274,13 +284,11 @@ def rehacer_historia(historia: Historia) -> str:
             return "oculta"
         historia.delete()
         return "borrada"
-    embs = [f.embedding for f in restantes if f.embedding]
-    if embs:
-        historia.centroide = [sum(v) / len(embs) for v in zip(*embs)]
-        historia.n_embeddings = len(embs)
+    if historia.ancla_id not in {f.pk for f in restantes}:
+        historia.ancla = elegir_ancla(restantes)
     historia.relevancia = None
-    historia.save(update_fields=["n_medios", "centroide", "n_embeddings", "relevancia"])
-    if not procesar_historia(historia):
+    historia.save(update_fields=["n_medios", "ancla", "relevancia"])
+    if not procesar_historia(historia, completa=True):
         historia.procesada_en = None
         historia.save(update_fields=["procesada_en"])
         return "oculta"
@@ -366,18 +374,55 @@ def _texto_para_embedding(fuente):
     return f"{fuente.titulo}\n{primer_parrafo}"
 
 
-def _actualizar_centroide(historia, emb):
-    n = historia.n_embeddings
-    if not historia.centroide:
-        historia.centroide = emb
-    else:
-        c = [(x * n + y) / (n + 1) for x, y in zip(historia.centroide, emb)]
-        norma = sum(x * x for x in c) ** 0.5 or 1.0
-        historia.centroide = [x / norma for x in c]
-    historia.n_embeddings = n + 1
+def _ancla_emb(historia):
+    return historia.ancla.embedding if historia.ancla_id and historia.ancla.embedding else None
 
 
-def agrupar(fuente: Fuente) -> Historia | None:
+def mismo_hecho(a: Fuente, b: Fuente) -> float:
+    return decidir(
+        "mismo_hecho",
+        {
+            "A": {"titulo": a.titulo, "texto": (a.texto or a.bajada)[:800]},
+            "B": {"titulo": b.titulo, "texto": (b.texto or b.bajada)[:800]},
+        },
+    )
+
+
+def pertenece(fuente: Fuente, historia: Historia, sim: float | None = None) -> bool:
+    """¿La nota cuenta el mismo hecho que la nota ancla de la historia?
+
+    Siempre contra el ancla, nunca contra la última nota ni un promedio: así
+    una historia no se corre de tema de a una nota por vez (0020). bge-m3 no
+    separa bien entre SIM_DUDA y SIM_MISMA; ahí decide Jev."""
+    emb = _ancla_emb(historia)
+    if emb is None or not fuente.embedding:
+        return False
+    if historia.ancla_id == fuente.pk:
+        return True
+    sim = coseno(fuente.embedding, emb) if sim is None else sim
+    if sim >= SIM_MISMA():
+        return True
+    if sim < SIM_DUDA():
+        return False
+    return mismo_hecho(historia.ancla, fuente) >= 0.5
+
+
+def _candidatas_agrupar(fuente, reagrupar, excluir=None):
+    if not reagrupar:
+        desde = timezone.now() - timedelta(hours=VENTANA_HISTORIA_HORAS)
+        return Historia.objects.filter(estado="abierta", ultima_fuente_en__gte=desde)
+    # Reagrupar una nota vieja: historias cuya ancla es de su época, abiertas o no.
+    t = fuente.publicada_en or fuente.descubierta_en
+    ventana = timedelta(hours=VENTANA_HISTORIA_HORAS)
+    return Historia.objects.filter(
+        ancla__publicada_en__gte=t - ventana, ancla__publicada_en__lte=t + ventana
+    ).exclude(pk=excluir or 0)
+
+
+def agrupar(fuente: Fuente, reagrupar: bool = False, excluir: int | None = None) -> Historia | None:
+    """Asigna la nota a la historia de su hecho, o abre una nueva con la nota
+    como ancla. Con reagrupar=True (comando separar_historias) busca entre las
+    historias de la época de la nota y no la marca como reciente."""
     if fuente.estado not in ("extraida", "procesada") or not fuente.texto:
         return None
     # Una nota guardada antes de que su aviso se repitiera lo bastante como
@@ -391,45 +436,32 @@ def agrupar(fuente: Fuente) -> Historia | None:
         fuente.embedding = get_embedder().embed([_texto_para_embedding(fuente)])[0]
         registrar_uso("embed", "embed")
 
-    desde = timezone.now() - timedelta(hours=VENTANA_HISTORIA_HORAS)
-    candidatas = Historia.objects.filter(estado="abierta", ultima_fuente_en__gte=desde)
-
+    candidatas = _candidatas_agrupar(fuente, reagrupar, excluir).select_related("ancla")
     ranking = sorted(
-        ((coseno(fuente.embedding, h.centroide), h) for h in candidatas),
+        ((coseno(fuente.embedding, emb), h) for h in candidatas if (emb := _ancla_emb(h))),
         key=lambda t: -t[0],
     )
-
     historia = None
-    if ranking and ranking[0][0] >= SIM_MISMA():
-        historia = ranking[0][1]
-    else:
-        # Zona de duda: los embeddings separan mal notas del mismo hecho con
-        # ángulos distintos (0.4–0.75 en bge-m3); Jev decide, es barato y
-        # separa bien (≈0.03 vs ≈0.9). Probamos hasta 3 candidatas.
-        for sim, h in ranking[:MAX_CANDIDATAS_DUDA]:
-            if sim < SIM_DUDA():
-                break
-            otra = h.fuentes.exclude(pk=fuente.pk).first()
-            if not otra:
-                continue
-            p = decidir(
-                "mismo_hecho",
-                {
-                    "A": {"titulo": otra.titulo, "texto": (otra.texto or otra.bajada)[:800]},
-                    "B": {"titulo": fuente.titulo, "texto": (fuente.texto or fuente.bajada)[:800]},
-                },
-            )
-            if p >= 0.5:
-                historia = h
-                break
+    for sim, h in ranking[:MAX_CANDIDATAS_DUDA]:
+        if sim < SIM_DUDA():
+            break
+        if pertenece(fuente, h, sim):
+            historia = h
+            break
 
+    momento = timezone.now()
+    if reagrupar:
+        momento = fuente.publicada_en or fuente.descubierta_en
     with transaction.atomic():
         if historia is None:
+            vieja = momento < timezone.now() - timedelta(hours=VENTANA_HISTORIA_HORAS)
             historia = Historia.objects.create(
-                primera_fuente_en=fuente.publicada_en or timezone.now()
+                primera_fuente_en=fuente.publicada_en or momento,
+                ultima_fuente_en=momento,
+                ancla=fuente,
+                estado="cerrada" if vieja else "abierta",
             )
-        _actualizar_centroide(historia, fuente.embedding)
-        historia.ultima_fuente_en = timezone.now()
+        historia.ultima_fuente_en = max(historia.ultima_fuente_en, momento)
         fuente.historia = historia
         fuente.save(update_fields=["embedding", "historia"])
         historia.recalcular_n_medios()
@@ -463,19 +495,64 @@ def _entidad(nombre, tipo="otro"):
     return Entidad.objects.create(nombre=nombre, tipo=tipo)
 
 
-def procesar_historia(historia: Historia) -> bool:
+def asentada(historia: Historia, ahora=None) -> bool:
+    """Se cuenta desde la nota más vieja o desde que la historia existe, lo
+    último: una nota que llega con un día de atraso no nace asentada."""
+    ahora = ahora or timezone.now()
+    desde = max(historia.primera_fuente_en, historia.creada_en or historia.primera_fuente_en)
+    return bool(historia.procesada_en) and desde <= ahora - timedelta(hours=ASENTADA_HORAS())
+
+
+def sumar_procedencia(historia: Historia, fuentes) -> None:
+    """Historia asentada: las notas nuevas no reescriben título ni hechos;
+    solo se suman como fuente de los hechos que respaldan."""
+    umbral = UMBRAL_FIEL()
+    hechos = list(historia.hechos.filter(oculto=False))
+    for f in fuentes:
+        if not f.texto:
+            continue
+        for hecho in hechos:
+            p = decidir("fuente_respalda", {"afirmacion": hecho.texto, "fuente": f.texto[:4000]})
+            if p >= umbral:
+                HechoFuente.objects.get_or_create(hecho=hecho, fuente=f, defaults={"fiel": p})
+    Fuente.objects.filter(pk__in=[f.pk for f in fuentes]).update(estado="procesada")
+    historia.recalcular_n_medios()
+    historia.save(update_fields=["n_medios"])
+
+
+def elegir_fuentes(historia: Historia, fuentes):
+    """Una nota por medio: la más parecida a la ancla (antes, la más larga,
+    que en historias largas solía ser una columna sobre otra cosa). Ordenadas
+    por parecido, así el corte a MAX_FUENTES deja las más cercanas."""
+    emb = _ancla_emb(historia)
+
+    def cercania(f):
+        if f.pk == historia.ancla_id:
+            return 2.0
+        if emb is not None and f.embedding:
+            return coseno(f.embedding, emb)
+        return len(f.texto) / 1e6
+
+    por_medio = {}
+    for f in sorted(fuentes, key=lambda f: -cercania(f)):
+        por_medio.setdefault(f.medio_id, f)
+    return list(por_medio.values())
+
+
+def procesar_historia(historia: Historia, completa: bool = False) -> bool:
+    """Arma título, resumen, hechos y frases. Una historia asentada solo suma
+    procedencia de sus notas nuevas, salvo completa=True (rehacer_historia)."""
     fuentes = list(
         historia.fuentes.filter(estado__in=["extraida", "procesada"])
-        .select_related("medio")
+        .select_related("medio", "historia__ancla")
         .order_by("medio_id", "publicada_en")
     )
     if not fuentes:
         return False
-    # Una fuente por medio, priorizando las más largas.
-    por_medio = {}
-    for f in sorted(fuentes, key=lambda f: -len(f.texto)):
-        por_medio.setdefault(f.medio_id, f)
-    elegidas = list(por_medio.values())
+    if not completa and asentada(historia):
+        sumar_procedencia(historia, [f for f in fuentes if f.estado == "extraida"])
+        return True
+    elegidas = elegir_fuentes(historia, fuentes)
 
     # Filtro 2: ¿vale una historia? (solo si cobertura baja)
     if historia.n_medios <= 1 and historia.relevancia is None:
@@ -547,7 +624,39 @@ def procesar_historia(historia: Historia) -> bool:
         Fuente.objects.filter(pk__in=[f.pk for f in fuentes]).update(estado="procesada")
 
     verificar_historia(historia)
+    fijar_contexto(historia)
     return True
+
+
+def contexto_de(proposicion: Proposicion) -> dict:
+    hechos = proposicion.hechos.filter(oculto=False).order_by("orden").prefetch_related(
+        "hechofuente_set__fuente__medio"
+    )
+    return {
+        "titulo": proposicion.historia.titulo,
+        "hechos": [
+            {
+                "texto": h.texto,
+                "disputado": h.disputado,
+                "medios": list(dict.fromkeys(hf.fuente.medio.nombre for hf in h.hechofuente_set.all())),
+            }
+            for h in hechos
+        ],
+    }
+
+
+def fijar_contexto(historia: Historia) -> None:
+    """Guarda en cada frase recién publicada los hechos de los que salió. Los
+    hechos de la historia se rehacen; el contexto de la frase no (0020). Una
+    frase sin hechos que la respalden no se publica."""
+    nuevas = historia.proposiciones.filter(estado="publicada", contexto={}).exclude(
+        pk__in=proposiciones_fijas(historia)
+    )
+    for prop in nuevas:
+        prop.contexto = contexto_de(prop)
+        if not prop.contexto["hechos"]:
+            prop.estado = "descartada"
+        prop.save(update_fields=["contexto", "estado"])
 
 
 def verificar_historia(historia: Historia):
@@ -647,18 +756,40 @@ def proposicion_repetida(prop: Proposicion) -> Proposicion | None:
 # ---------------------------------------------------------------------------
 
 
+def con_medios_recientes(qs, prefijo="", ahora=None):
+    """Anota `medios_recientes`: medios con una nota en las últimas
+    VENTANA_MEDIOS_HORAS. La cobertura acumulada (n_medios) premiaba a las
+    historias largas aunque hoy solo las nombre una columna (0020). Una nota
+    sin fecha de publicación cuenta por cuándo la descubrimos."""
+    from django.db.models import Count
+
+    hasta = ahora or timezone.now()
+    desde = hasta - timedelta(hours=VENTANA_MEDIOS_HORAS)
+    f = f"{prefijo}fuentes__"
+    en_ventana = Q(**{f"{f}publicada_en__gte": desde, f"{f}publicada_en__lte": hasta}) | Q(
+        **{f"{f}publicada_en__isnull": True, f"{f}descubierta_en__gte": desde, f"{f}descubierta_en__lte": hasta}
+    )
+    return qs.annotate(
+        medios_recientes=Count(
+            f"{f}medio", filter=en_ventana & Q(**{f"{f}medio__tipo": "medio"}), distinct=True
+        )
+    )
+
+
 def score_historia(h: Historia, ahora=None) -> float:
     ahora = ahora or timezone.now()
     horas = max(1.0, (ahora - h.ultima_fuente_en).total_seconds() / 3600)
     div = max(
         [p.divisividad or 0 for p in h.proposiciones.filter(estado="publicada")] or [0]
     )
-    return h.n_medios * (1 + div) / (horas ** 0.5)
+    return h.medios_recientes * (1 + div) / (horas ** 0.5)
 
 
 def historias_top(n=20, horas=48):
     desde = timezone.now() - timedelta(hours=horas)
-    qs = Historia.objects.filter(procesada_en__isnull=False, ultima_fuente_en__gte=desde)
+    qs = con_medios_recientes(
+        Historia.objects.filter(procesada_en__isnull=False, ultima_fuente_en__gte=desde)
+    )
     return sorted(qs, key=score_historia, reverse=True)[:n]
 
 
@@ -896,37 +1027,36 @@ def fusionar_duplicadas() -> int:
     """Fusiona historias abiertas que resultan ser el mismo hecho (p.ej. notas
     que llegaron antes de que existiera la otra). La más nueva se absorbe en
     la más vieja, salvo que sus proposiciones ya tengan votos o estén en una
-    jornada (no perdemos votos)."""
-    abiertas = list(Historia.objects.filter(estado="abierta").exclude(centroide=[]).order_by("pk"))
+    jornada (no perdemos votos). Se comparan las notas ancla."""
+    abiertas = list(
+        Historia.objects.filter(estado="abierta", ancla__isnull=False)
+        .select_related("ancla")
+        .order_by("pk")
+    )
     absorbidas, fusiones = set(), 0
     for i, vieja in enumerate(abiertas):
-        if vieja.pk in absorbidas:
+        if vieja.pk in absorbidas or _ancla_emb(vieja) is None:
             continue
         for nueva in abiertas[i + 1 :]:
-            if nueva.pk in absorbidas:
+            if nueva.pk in absorbidas or _ancla_emb(nueva) is None:
                 continue
-            if coseno(vieja.centroide, nueva.centroide) < SIM_DUDA():
+            if coseno(_ancla_emb(vieja), _ancla_emb(nueva)) < SIM_DUDA():
                 continue
             if nueva.proposiciones.filter(Q(votos__isnull=False) | Q(jornadas__isnull=False)).exists():
                 continue
-            a, b = vieja.fuentes.first(), nueva.fuentes.first()
-            if not a or not b:
-                continue
-            p = decidir(
-                "mismo_hecho",
-                {
-                    "A": {"titulo": a.titulo, "texto": (a.texto or a.bajada)[:800]},
-                    "B": {"titulo": b.titulo, "texto": (b.texto or b.bajada)[:800]},
-                },
-            )
-            if p < 0.5:
+            if mismo_hecho(vieja.ancla, nueva.ancla) < 0.5:
                 continue
             with transaction.atomic():
-                for f in nueva.fuentes.all():
-                    _actualizar_centroide(vieja, f.embedding or nueva.centroide)
                 nueva.fuentes.update(historia=vieja, estado="extraida")
-                vieja.fuentes.filter(estado="procesada").update(estado="extraida")
                 vieja.ultima_fuente_en = max(vieja.ultima_fuente_en, nueva.ultima_fuente_en)
+                if (nueva.ancla.publicada_en or nueva.primera_fuente_en) < (
+                    vieja.ancla.publicada_en or vieja.primera_fuente_en
+                ):
+                    vieja.ancla = nueva.ancla
+                    vieja.primera_fuente_en = nueva.primera_fuente_en
+                    # Cambió la nota que define la historia: el próximo
+                    # proceso la reescribe aunque estuviera asentada.
+                    vieja.procesada_en = None
                 vieja.recalcular_n_medios()
                 vieja.save()
                 nueva.delete()

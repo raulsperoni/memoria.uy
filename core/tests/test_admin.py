@@ -229,7 +229,7 @@ def test_acciones_que_llaman_al_pipeline(client, staff, monkeypatch):
     from archivo import pipeline
 
     llamadas = []
-    monkeypatch.setattr(pipeline, "procesar_historia", lambda h: llamadas.append(h.pk) or True)
+    monkeypatch.setattr(pipeline, "procesar_historia", lambda h, completa=False: llamadas.append(h.pk) or True)
     monkeypatch.setattr(pipeline, "descubrir", lambda m: llamadas.append(m.pk) or [1, 2])
     post_accion(client, Historia, "reprocesar", list(Historia.objects.all()))
     post_accion(client, Medio, "buscar_notas", list(Medio.objects.all()))

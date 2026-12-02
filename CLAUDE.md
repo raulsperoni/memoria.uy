@@ -34,6 +34,7 @@ poetry run python manage.py armar_jornada
 poetry run python manage.py tonos_backfill --contar
 poetry run python manage.py limpiar_textos        # avisos repetidos de cada medio; --aplicar para guardar
 poetry run python manage.py purgar_secciones      # saca notas de secciones excluidas que ya entraron; --aplicar para guardar
+poetry run python manage.py separar_historias     # saca de cada historia las notas de otro hecho (vs. la ancla); --aplicar para guardar
 
 # Tailwind
 poetry run python manage.py tailwind start
@@ -55,7 +56,7 @@ Ver [docs/PROPUESTA_2027.md](docs/PROPUESTA_2027.md) (por qué) y
 1. **Descubrir** (RSS/sitemaps, gratis) → `Fuente`
 2. **Filtrar**: secciones + decisión tipada (Jev) «¿interés público uruguayo?»
 3. **Extraer**: Cloudflare Browser Rendering + trafilatura → `Snapshot` privado (R2)
-4. **Agrupar**: embeddings (Workers AI bge-m3) → `Historia`
+4. **Agrupar**: embeddings (Workers AI bge-m3) contra la nota ancla de cada historia → `Historia`; a las 24 h se asienta (ver decisión 0020)
 5. **Procesar**: LLM (Claude Haiku 5.5 vía OpenRouter) → `Hecho` + `Proposicion` + `Entidad`
 6. **Verificar**: Jev chequea cada hecho contra cada fuente, el resumen y la calidad de proposiciones
 7. **Tono**: LLM por nota → `Tono` (−2..2, con cita) hacia cada persona que nombra; Jev verifica la cita. Cupo `MAX_TONOS_DIA` (500)

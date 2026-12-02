@@ -274,8 +274,8 @@ def test_fusionar_duplicadas(fakes, medios):
     h1 = pipeline.agrupar(f1)
     h2 = pipeline.agrupar(f2)
     assert h1.pk != h2.pk
-    # Simulamos que en realidad son el mismo hecho y que los centroides están en zona de duda.
-    Historia.objects.filter(pk=h2.pk).update(centroide=h1.centroide)
+    # Simulamos que en realidad son el mismo hecho y que las anclas están en zona de duda.
+    Fuente.objects.filter(pk=f2.pk).update(embedding=f1.embedding)
     dec.respuestas["mismo_hecho"] = 0.9
     assert pipeline.fusionar_duplicadas() == 1
     assert not Historia.objects.filter(pk=h2.pk).exists()
@@ -295,7 +295,7 @@ def test_no_fusiona_si_hay_votos(fakes, medios):
     h2.refresh_from_db()
     pipeline.procesar_historia(h2)
     VotoProposicion.objects.create(proposicion=h2.proposiciones.first(), opinion="acuerdo", session_key="x")
-    Historia.objects.filter(pk=h2.pk).update(centroide=h1.centroide)
+    Fuente.objects.filter(pk=f2.pk).update(embedding=f1.embedding)
     dec.respuestas["mismo_hecho"] = 0.9
     assert pipeline.fusionar_duplicadas() == 0
 

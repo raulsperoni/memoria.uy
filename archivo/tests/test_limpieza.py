@@ -133,5 +133,5 @@ def test_limpiar_textos_reagrupa(fakes, medios):
     assert all(AVISO not in x.texto for x in Fuente.objects.filter(medio=a))
     assert list(h.fuentes.all()) == [buena]
     h.refresh_from_db()
-    assert h.n_embeddings == 1
+    assert h.ancla_id == buena.pk
     assert Fuente.objects.get(pk=buena.pk).estado == "extraida"  # se reprocesa
