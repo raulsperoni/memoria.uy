@@ -4,13 +4,14 @@
 
 ## Decisión
 
-- La primera frase del día aparece en la portada, lista para votar, y las
-  cinco se juegan ahí. `/hoy/` sigue igual.
+La primera frase del día aparece lista para votar en la portada y las cinco se
+juegan ahí; con el registro cerrado, el encabezado deja de ofrecer «entrar».
+
+- `/hoy/` sigue igual.
 - En la portada el «¿de qué se trata?» arranca cerrado y la explicación del
   sitio va debajo del juego, para que los botones entren en la pantalla de un
   celular.
-- Con el registro cerrado, el encabezado no muestra «entrar».
-  `/accounts/login/` sigue funcionando para quien ya tiene cuenta.
+- `/accounts/login/` sigue funcionando para quien ya tiene cuenta.
 
 ## Por qué
 

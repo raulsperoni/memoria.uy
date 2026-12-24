@@ -1,4 +1,4 @@
-<div class="flex items-baseline justify-between mono {% if portada %}mb-2{% else %}mb-4{% endif %}">
+<div class="flex flex-wrap items-baseline justify-between gap-x-2 mono {% if portada %}mb-2{% else %}mb-4{% endif %}">
   {% if portada %}<h2 class="text-sm md:text-lg font-bold">¿Qué piensa Uruguay?</h2>
   {% else %}<h1 class="text-xl md:text-2xl font-bold">¿Qué piensa Uruguay?</h1>{% endif %}
   <span class="text-xs text-gray-700 whitespace-nowrap">{% if portada %}{{ n }} de {{ total }} · sin cuenta{% else %}{{ jornada.fecha|date:"d/m" }}{% if n %} · {{ n }}/{{ total }}{% endif %}{% endif %}</span>
