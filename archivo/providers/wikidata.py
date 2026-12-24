@@ -36,7 +36,9 @@ API_WP = "https://es.wikipedia.org/api/rest_v1/page/summary/"
 class Datos:
     qid: str
     etiqueta: str = ""
-    nombres: list = field(default_factory=list)  # etiqueta + alias, para comparar nombres
+    nombres: list = field(
+        default_factory=list
+    )  # etiqueta + alias, para comparar nombres
     descripcion: str = ""
     cargo: str = ""
     organizacion: str = ""
@@ -107,7 +109,9 @@ class WikidataEnriquecedor(Enriquecedor):
             if resp.status_code == 404:
                 return None
             data = resp.json() if resp.ok else {}
-            lag = isinstance(data, dict) and data.get("error", {}).get("code") == "maxlag"
+            lag = (
+                isinstance(data, dict) and data.get("error", {}).get("code") == "maxlag"
+            )
             if resp.status_code in (429, 503) or lag:
                 time.sleep(min(float(resp.headers.get("Retry-After", 5)), 30))
                 continue
@@ -122,7 +126,12 @@ class WikidataEnriquecedor(Enriquecedor):
         qids = sorted(set(qids))
         if not qids:
             return {}
-        data = self._wd(action="wbgetentities", ids="|".join(qids), props="labels", languages="es|en")
+        data = self._wd(
+            action="wbgetentities",
+            ids="|".join(qids),
+            props="labels",
+            languages="es|en",
+        )
         out = {}
         for q, e in (data or {}).get("entities", {}).items():
             ls = e.get("labels", {})
@@ -133,8 +142,16 @@ class WikidataEnriquecedor(Enriquecedor):
         """Item de wbgetentities → Datos, o None si no es uruguayo / no es del tipo."""
         claims = e.get("claims", {})
         humano = any(q == HUMANO for q, _ in _qids(claims, "P31"))
+        desc_es = (e.get("descriptions", {}).get("es") or {}).get("value", "")
+        desc_en = (e.get("descriptions", {}).get("en") or {}).get("value", "")
+        menciona_uy = "uruguay" in f"{desc_es} {desc_en}".lower()
         if tipo == "persona":
-            if not humano or URUGUAY not in [q for q, _ in _qids(claims, "P27")]:
+            es_uy = (
+                URUGUAY in [q for q, _ in _qids(claims, "P27")]
+                or URUGUAY in [q for q, _ in _qids(claims, "P17")]
+                or menciona_uy
+            )
+            if not humano or not es_uy:
                 return None
         elif tipo in ("organizacion", "lugar"):
             if humano or URUGUAY not in [q for q, _ in _qids(claims, "P17")]:
@@ -144,8 +161,16 @@ class WikidataEnriquecedor(Enriquecedor):
         nombres += [a["value"] for lang in ("es", "en") for a in aliases.get(lang, [])]
         etiqueta = (labels.get("es") or labels.get("en") or {}).get("value", "")
         wp = e.get("sitelinks", {}).get("eswiki", {}).get("title", "")
-        cargos = sorted(_qids(claims, "P39", vigentes=True), key=lambda x: _inicio(x[1]), reverse=True)
-        partidos = sorted(_qids(claims, "P102", vigentes=True), key=lambda x: _inicio(x[1]), reverse=True)
+        cargos = sorted(
+            _qids(claims, "P39", vigentes=True),
+            key=lambda x: _inicio(x[1]),
+            reverse=True,
+        )
+        partidos = sorted(
+            _qids(claims, "P102", vigentes=True),
+            key=lambda x: _inicio(x[1]),
+            reverse=True,
+        )
         if not cargos:  # sin cargo vigente: la ocupación
             cargos = _qids(claims, "P106")[:2]
         pedir = [q for q, _ in cargos[:2]] + [q for q, _ in partidos[:2]]
@@ -155,25 +180,33 @@ class WikidataEnriquecedor(Enriquecedor):
             qid=e["id"],
             etiqueta=etiqueta,
             nombres=nombres,
-            descripcion=(e.get("descriptions", {}).get("es") or {}).get("value", ""),
+            descripcion=desc_es,
             cargo=", ".join(filter(None, (et.get(q) for q, _ in cargos[:2]))),
             organizacion=", ".join(filter(None, (et.get(q) for q, _ in partidos[:2]))),
             wikipedia_titulo=wp,
-            wikipedia_url=f"https://es.wikipedia.org/wiki/{wp.replace(' ', '_')}" if wp else "",
+            wikipedia_url=f"https://es.wikipedia.org/wiki/{wp.replace(' ', '_')}"
+            if wp
+            else "",
             foto_archivo=foto,
         )
 
     def _items(self, qids):
         data = self._wd(
-            action="wbgetentities", ids="|".join(qids), languages="es|en",
+            action="wbgetentities",
+            ids="|".join(qids),
+            languages="es|en",
             props="labels|aliases|descriptions|claims|sitelinks",
         )
         return (data or {}).get("entities", {})
 
-    def buscar(self, nombre, tipo):
+    def _buscar_query(self, query, tipo, limit):
         data = self._wd(
-            action="wbsearchentities", search=nombre, language="es", uselang="es",
-            type="item", limit=7,
+            action="wbsearchentities",
+            search=query,
+            language="es",
+            uselang="es",
+            type="item",
+            limit=limit,
         )
         qids = [r["id"] for r in (data or {}).get("search", [])]
         if not qids:
@@ -183,6 +216,14 @@ class WikidataEnriquecedor(Enriquecedor):
             d = self._armar(e, tipo)
             if d:
                 out.append(d)
+        return out
+
+    def buscar(self, nombre, tipo):
+        out = self._buscar_query(nombre, tipo, limit=10)
+        if not out and "uruguay" not in nombre.lower():
+            # Nombres frecuentes (p. ej. "Javier García") se pierden entre
+            # homónimos extranjeros en los primeros resultados.
+            out = self._buscar_query(f"{nombre} Uruguay", tipo, limit=5)
         return out
 
     def obtener(self, qid):
@@ -196,15 +237,23 @@ class WikidataEnriquecedor(Enriquecedor):
         if d.foto_archivo:
             self._foto(d)
         if d.wikipedia_titulo:
-            r = self._get(API_WP + requests.utils.quote(d.wikipedia_titulo.replace(" ", "_"), safe=""))
+            r = self._get(
+                API_WP
+                + requests.utils.quote(d.wikipedia_titulo.replace(" ", "_"), safe="")
+            )
             if r and r.get("type") == "standard":
                 d.resumen = r.get("extract", "")
         return d
 
     def _foto(self, d):
         data = self._get(
-            API_COMMONS, action="query", format="json", titles=f"File:{d.foto_archivo}",
-            prop="imageinfo", iiprop="url|extmetadata", iiurlwidth=320,
+            API_COMMONS,
+            action="query",
+            format="json",
+            titles=f"File:{d.foto_archivo}",
+            prop="imageinfo",
+            iiprop="url|extmetadata",
+            iiurlwidth=320,
         )
         for p in (data or {}).get("query", {}).get("pages", {}).values():
             info = (p.get("imageinfo") or [{}])[0]
@@ -240,7 +289,8 @@ class FakeEnriquecedor(Enriquecedor):
         self.llamadas.append(("buscar", nombre))
         palabras = set(nombre.lower().split())
         return [
-            d for d in self.items.values()
+            d
+            for d in self.items.values()
             if any(palabras & set(n.lower().split()) for n in d.nombres)
         ]
 

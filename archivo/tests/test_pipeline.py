@@ -5,7 +5,16 @@ from django.utils import timezone
 
 from archivo import pipeline
 from archivo.llm import FakeProcesador, set_procesador
-from archivo.models import Cambio, Decision, Fuente, Hecho, Historia, Medio, Proposicion, Snapshot
+from archivo.models import (
+    Cambio,
+    Decision,
+    Fuente,
+    Hecho,
+    Historia,
+    Medio,
+    Proposicion,
+    Snapshot,
+)
 from archivo.providers.decide import FakeDecider, set_decider
 from archivo.providers.embed import FakeEmbedder, set_embedder
 from archivo.providers.extract import FakeExtractor, set_extractor
@@ -125,11 +134,23 @@ def _extraida(ext, medio, path, titulo, texto):
 def test_agrupar_misma_historia_entre_medios(fakes, medios):
     ext, _ = fakes
     a, b = medios
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis en Colonia", TEXTO_PRAXIS)
-    f2 = _extraida(ext, b, "/p/2", "Sánchez y ediles de Colonia hablaron de Praxis", TEXTO_PRAXIS)
+    f1 = _extraida(
+        ext,
+        a,
+        "/p/1",
+        "Sánchez se reunió con ediles por Praxis en Colonia",
+        TEXTO_PRAXIS,
+    )
+    f2 = _extraida(
+        ext, b, "/p/2", "Sánchez y ediles de Colonia hablaron de Praxis", TEXTO_PRAXIS
+    )
     f3 = _extraida(
-        ext, b, "/p/3", "Lluvias récord en Rocha",
-        "Las lluvias en la laguna de Rocha afectaron al sapito de Darwin según científicos. " * 3,
+        ext,
+        b,
+        "/p/3",
+        "Lluvias récord en Rocha",
+        "Las lluvias en la laguna de Rocha afectaron al sapito de Darwin según científicos. "
+        * 3,
     )
     h1 = pipeline.agrupar(f1)
     h2 = pipeline.agrupar(f2)
@@ -143,7 +164,9 @@ def test_agrupar_misma_historia_entre_medios(fakes, medios):
 def test_procesar_historia_crea_hechos_y_proposiciones(fakes, medios):
     ext, dec = fakes
     a, b = medios
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
     f2 = _extraida(ext, b, "/p/2", "Sánchez y ediles hablaron de Praxis", TEXTO_PRAXIS)
     h = pipeline.agrupar(f1)
     pipeline.agrupar(f2)
@@ -154,7 +177,9 @@ def test_procesar_historia_crea_hechos_y_proposiciones(fakes, medios):
     assert h.slug and h.titulo
     assert Hecho.objects.filter(historia=h).count() == 2
     assert Proposicion.objects.filter(historia=h, estado="publicada").count() == 1
-    assert set(Fuente.objects.filter(historia=h).values_list("estado", flat=True)) == {"procesada"}
+    assert set(Fuente.objects.filter(historia=h).values_list("estado", flat=True)) == {
+        "procesada"
+    }
 
 
 def test_verificacion_borra_hechos_sin_fuente_fiel(fakes, medios):
@@ -162,7 +187,9 @@ def test_verificacion_borra_hechos_sin_fuente_fiel(fakes, medios):
     a, b = medios
     dec.respuestas["fuente_respalda"] = 0.1
     dec.respuestas["calidad_proposicion"] = 0.2
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
     f2 = _extraida(ext, b, "/p/2", "Sánchez y ediles hablaron de Praxis", TEXTO_PRAXIS)
     h = pipeline.agrupar(f1)
     pipeline.agrupar(f2)
@@ -176,7 +203,13 @@ def test_historia_de_un_medio_poco_relevante_no_se_procesa(fakes, medios):
     ext, dec = fakes
     a, _ = medios
     dec.respuestas["vale_historia"] = 0.0
-    f = _extraida(ext, a, "/p/1", "Expo pesca este sábado", "La expo pesca se hace en el dique Mauá este sábado. " * 5)
+    f = _extraida(
+        ext,
+        a,
+        "/p/1",
+        "Expo pesca este sábado",
+        "La expo pesca se hace en el dique Mauá este sábado. " * 5,
+    )
     h = pipeline.agrupar(f)
     h.refresh_from_db()
     assert pipeline.procesar_historia(h) is False
@@ -221,7 +254,9 @@ def test_recrawl_detecta_despublicada(fakes, medios, monkeypatch):
 def test_programar_recrawls_top(fakes, medios):
     ext, _ = fakes
     a, b = medios
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
     f2 = _extraida(ext, b, "/p/2", "Sánchez y ediles hablaron de Praxis", TEXTO_PRAXIS)
     h = pipeline.agrupar(f1)
     pipeline.agrupar(f2)
@@ -233,14 +268,18 @@ def test_programar_recrawls_top(fakes, medios):
 
 def test_cerrar_historias(db):
     h = Historia.objects.create()
-    Historia.objects.filter(pk=h.pk).update(ultima_fuente_en=timezone.now() - timedelta(days=4))
+    Historia.objects.filter(pk=h.pk).update(
+        ultima_fuente_en=timezone.now() - timedelta(days=4)
+    )
     assert pipeline.cerrar_historias() == 1
 
 
 def test_verificacion_agrega_otras_fuentes_que_respaldan(fakes, medios):
     ext, dec = fakes
     a, b = medios
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
     f2 = _extraida(ext, b, "/p/2", "Sánchez y ediles hablaron de Praxis", TEXTO_PRAXIS)
     h = pipeline.agrupar(f1)
     pipeline.agrupar(f2)
@@ -255,7 +294,9 @@ def test_resumen_no_fiel_se_rearma_con_hechos(fakes, medios):
     ext, dec = fakes
     a, b = medios
     dec.respuestas["resumen_fiel"] = 0.1
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
     f2 = _extraida(ext, b, "/p/2", "Sánchez y ediles hablaron de Praxis", TEXTO_PRAXIS)
     h = pipeline.agrupar(f1)
     pipeline.agrupar(f2)
@@ -269,8 +310,16 @@ def test_resumen_no_fiel_se_rearma_con_hechos(fakes, medios):
 def test_fusionar_duplicadas(fakes, medios):
     ext, dec = fakes
     a, b = medios
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
-    f2 = _extraida(ext, b, "/p/2", "Lluvias récord en Rocha", "Las lluvias en Rocha afectaron al sapito de Darwin. " * 5)
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
+    f2 = _extraida(
+        ext,
+        b,
+        "/p/2",
+        "Lluvias récord en Rocha",
+        "Las lluvias en Rocha afectaron al sapito de Darwin. " * 5,
+    )
     h1 = pipeline.agrupar(f1)
     h2 = pipeline.agrupar(f2)
     assert h1.pk != h2.pk
@@ -288,13 +337,23 @@ def test_no_fusiona_si_hay_votos(fakes, medios):
 
     ext, dec = fakes
     a, b = medios
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
-    f2 = _extraida(ext, b, "/p/2", "Lluvias récord en Rocha", "Las lluvias en Rocha afectaron al sapito de Darwin. " * 5)
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
+    f2 = _extraida(
+        ext,
+        b,
+        "/p/2",
+        "Lluvias récord en Rocha",
+        "Las lluvias en Rocha afectaron al sapito de Darwin. " * 5,
+    )
     h1 = pipeline.agrupar(f1)
     h2 = pipeline.agrupar(f2)
     h2.refresh_from_db()
     pipeline.procesar_historia(h2)
-    VotoProposicion.objects.create(proposicion=h2.proposiciones.first(), opinion="acuerdo", session_key="x")
+    VotoProposicion.objects.create(
+        proposicion=h2.proposiciones.first(), opinion="acuerdo", session_key="x"
+    )
     Fuente.objects.filter(pk=f2.pk).update(embedding=f1.embedding)
     dec.respuestas["mismo_hecho"] = 0.9
     assert pipeline.fusionar_duplicadas() == 0
@@ -302,7 +361,9 @@ def test_no_fusiona_si_hay_votos(fakes, medios):
 
 def _historia_procesada(ext, medios):
     a, b = medios
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
     f2 = _extraida(ext, b, "/p/2", "Sánchez y ediles hablaron de Praxis", TEXTO_PRAXIS)
     h = pipeline.agrupar(f1)
     pipeline.agrupar(f2)
@@ -326,7 +387,9 @@ def test_reprocesar_conserva_proposiciones_votadas_y_las_pasa_al_llm(fakes, medi
     ext, dec = fakes
     h = _historia_procesada(ext, medios)
     votada = h.proposiciones.get()
-    VotoProposicion.objects.create(proposicion=votada, opinion="acuerdo", session_key="x")
+    VotoProposicion.objects.create(
+        proposicion=votada, opinion="acuerdo", session_key="x"
+    )
     dec.respuestas["misma_proposicion"] = 0.1
     h.fuentes.update(estado="extraida")
     pipeline.procesar_historia(h)
@@ -342,7 +405,9 @@ def test_jev_descarta_proposicion_repetida(fakes, medios):
 
     ext, dec = fakes
     h = _historia_procesada(ext, medios)
-    VotoProposicion.objects.create(proposicion=h.proposiciones.get(), opinion="acuerdo", session_key="x")
+    VotoProposicion.objects.create(
+        proposicion=h.proposiciones.get(), opinion="acuerdo", session_key="x"
+    )
     dec.respuestas["misma_proposicion"] = 0.9
     h.fuentes.update(estado="extraida")
     pipeline.procesar_historia(h)
@@ -358,10 +423,14 @@ def test_limpiar_proposiciones(fakes, medios):
     h = _historia_procesada(ext, medios)
     votada = h.proposiciones.get()
     viejas = [
-        Proposicion.objects.create(historia=h, texto=f"Variante {i}", estado="publicada")
+        Proposicion.objects.create(
+            historia=h, texto=f"Variante {i}", estado="publicada"
+        )
         for i in range(2)
     ]
-    VotoProposicion.objects.create(proposicion=votada, opinion="acuerdo", session_key="x")
+    VotoProposicion.objects.create(
+        proposicion=votada, opinion="acuerdo", session_key="x"
+    )
     dec.respuestas["misma_proposicion"] = 0.9
     call_command("limpiar_proposiciones")
     assert h.proposiciones.filter(estado="publicada").count() == 3
@@ -371,16 +440,22 @@ def test_limpiar_proposiciones(fakes, medios):
 
 
 TEXTO_LARGO = " ".join(
-    f"Párrafo {i}: el Ministerio de Ambiente recibió el informe técnico sobre el aeropuerto de Rocha." for i in range(30)
+    f"Párrafo {i}: el Ministerio de Ambiente recibió el informe técnico sobre el aeropuerto de Rocha."
+    for i in range(30)
 )
 
 
 def test_recrawl_recortado_por_muro_de_pago_no_es_cambio(fakes, medios):
     ext, _ = fakes
     a, _ = medios
-    f = _extraida(ext, a, "/p/1", "Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO)
+    f = _extraida(
+        ext, a, "/p/1", "Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO
+    )
     texto = f.texto
-    ext.paginas[f.url] = (200, html("Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO[:300] + "…"))
+    ext.paginas[f.url] = (
+        200,
+        html("Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO[:300] + "…"),
+    )
     assert pipeline.recrawl(f) is None
     assert not Cambio.objects.exists()
     f.refresh_from_db()
@@ -390,8 +465,13 @@ def test_recrawl_recortado_por_muro_de_pago_no_es_cambio(fakes, medios):
 def test_recrawl_que_completa_una_captura_recortada_no_es_cambio(fakes, medios):
     ext, _ = fakes
     a, _ = medios
-    f = _extraida(ext, a, "/p/1", "Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO[:400])
-    ext.paginas[f.url] = (200, html("Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO))
+    f = _extraida(
+        ext, a, "/p/1", "Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO[:400]
+    )
+    ext.paginas[f.url] = (
+        200,
+        html("Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO),
+    )
     assert pipeline.recrawl(f) is None
     f.refresh_from_db()
     assert len(f.texto) > 1000 and f.snapshots.count() == 2
@@ -401,11 +481,25 @@ def test_recrawl_que_solo_cambia_titulares_de_otras_notas_no_es_cambio(fakes, me
     ext, _ = fakes
     a, _ = medios
     otra1 = "El PIT-CNT reconoce la derrota en el BPS y la enmarca en una campaña de deslegitimación"
-    otra2 = "Intendente de Montevideo defendió decisión de mantener el valor de patentes"
+    otra2 = (
+        "Intendente de Montevideo defendió decisión de mantener el valor de patentes"
+    )
     for i, t in enumerate((otra1, otra2)):
         Fuente.objects.create(medio=a, url=f"https://a.uy/otra/{i}", titulo=t)
-    f = _extraida(ext, a, "/p/1", "Ministro de Turismo destacó la conectividad aérea", TEXTO_PRAXIS + " " + otra1[:60])
-    ext.paginas[f.url] = (200, html("Ministro de Turismo destacó la conectividad aérea", TEXTO_PRAXIS + " " + otra2))
+    f = _extraida(
+        ext,
+        a,
+        "/p/1",
+        "Ministro de Turismo destacó la conectividad aérea",
+        TEXTO_PRAXIS + " " + otra1[:60],
+    )
+    ext.paginas[f.url] = (
+        200,
+        html(
+            "Ministro de Turismo destacó la conectividad aérea",
+            TEXTO_PRAXIS + " " + otra2,
+        ),
+    )
     assert pipeline.recrawl(f) is None
     assert not Cambio.objects.exists()
 
@@ -414,19 +508,32 @@ def test_recrawl_detecta_edicion_real_del_cuerpo(fakes, medios):
     ext, dec = fakes
     a, _ = medios
     f = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles", TEXTO_PRAXIS)
-    ext.paginas[f.url] = (200, html("Sánchez se reunió con ediles", TEXTO_PRAXIS.replace("Colonia del Sacramento", "Nueva Helvecia y Carmelo")))
+    ext.paginas[f.url] = (
+        200,
+        html(
+            "Sánchez se reunió con ediles",
+            TEXTO_PRAXIS.replace("Colonia del Sacramento", "Nueva Helvecia y Carmelo"),
+        ),
+    )
     cambio = pipeline.recrawl(f)
     assert cambio is not None and cambio.tipo == "cuerpo"
     assert len(cambio.oraciones) == 1
-    assert "Nueva Helvecia" in cambio.oraciones[0]["despues"] and "Colonia del Sacramento" in cambio.oraciones[0]["antes"]
+    assert (
+        "Nueva Helvecia" in cambio.oraciones[0]["despues"]
+        and "Colonia del Sacramento" in cambio.oraciones[0]["antes"]
+    )
     assert cambio.resumen == "1 oración editada."
 
 
-def test_recrawl_con_cambios_de_estilo_no_es_cambio_pero_guarda_la_version(fakes, medios):
+def test_recrawl_con_cambios_de_estilo_no_es_cambio_pero_guarda_la_version(
+    fakes, medios
+):
     ext, dec = fakes
     a, _ = medios
     f = _extraida(ext, a, "/p/1", "En vivo: Sánchez se reunió con ediles", TEXTO_PRAXIS)
-    estilo = TEXTO_PRAXIS.replace("Frente Amplio", "FA").replace("Presidencia", "presidencia")
+    estilo = TEXTO_PRAXIS.replace("Frente Amplio", "FA").replace(
+        "Presidencia", "presidencia"
+    )
     ext.paginas[f.url] = (200, html("Sánchez se reunió con ediles", estilo))
     assert pipeline.recrawl(f) is None
     assert not Cambio.objects.exists()
@@ -438,11 +545,21 @@ def test_recrawl_con_cambios_de_estilo_no_es_cambio_pero_guarda_la_version(fakes
 def test_recrawl_no_registra_dos_veces_el_mismo_titular(fakes, medios):
     ext, _ = fakes
     a, _ = medios
-    f = _extraida(ext, a, "/p/1", "Oposición presentó una moción de censura", TEXTO_LARGO)
-    ext.paginas[f.url] = (200, html("Interpelación camino a finalizar con dura declaración", TEXTO_LARGO[:300] + "…"))
+    f = _extraida(
+        ext, a, "/p/1", "Oposición presentó una moción de censura", TEXTO_LARGO
+    )
+    ext.paginas[f.url] = (
+        200,
+        html(
+            "Interpelación camino a finalizar con dura declaración",
+            TEXTO_LARGO[:300] + "…",
+        ),
+    )
     assert pipeline.recrawl(f).tipo == "titulo"
     f.refresh_from_db()
-    assert len(f.texto) > 1000  # la captura vino recortada: la nota conserva el texto completo
+    assert (
+        len(f.texto) > 1000
+    )  # la captura vino recortada: la nota conserva el texto completo
     assert pipeline.recrawl(f) is None
     assert Cambio.objects.count() == 1
 
@@ -451,7 +568,13 @@ def test_recrawl_clasificado_menor_no_aparece_por_defecto(fakes, medios):
     ext, dec = fakes
     a, _ = medios
     f = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles", TEXTO_PRAXIS)
-    ext.paginas[f.url] = (200, html("Sánchez se reunió con ediles", TEXTO_PRAXIS.replace("se reunió", "mantuvo una reunión")))
+    ext.paginas[f.url] = (
+        200,
+        html(
+            "Sánchez se reunió con ediles",
+            TEXTO_PRAXIS.replace("se reunió", "mantuvo una reunión"),
+        ),
+    )
     dec.respuestas["tipo_de_cambio"] = {"menor": 0.8, "encuadre": 0.2}
     cambio = pipeline.recrawl(f)
     assert cambio.clase == "menor" and not cambio.relevante
@@ -463,12 +586,20 @@ def test_revisar_cambios_borra_recortes_y_restaura_el_texto(fakes, medios):
 
     ext, _ = fakes
     a, _ = medios
-    f = _extraida(ext, a, "/p/1", "Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO)
+    f = _extraida(
+        ext, a, "/p/1", "Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO
+    )
     antes = f.ultimo_snapshot
-    despues = Snapshot.objects.create(fuente=f, storage_key="x", contenido_hash="x", proveedor="fake")
+    despues = Snapshot.objects.create(
+        fuente=f, storage_key="x", contenido_hash="x", proveedor="fake"
+    )
     corto = TEXTO_LARGO[:300] + "…"
     c = Cambio.objects.create(
-        fuente=f, antes=antes, despues=despues, tipo="cuerpo", diff=pipeline._diff(TEXTO_LARGO, corto)
+        fuente=f,
+        antes=antes,
+        despues=despues,
+        tipo="cuerpo",
+        diff=pipeline._diff(TEXTO_LARGO, corto),
     )
     Fuente.objects.filter(pk=f.pk).update(texto=corto, ultimo_snapshot=despues)
     call_command("revisar_cambios")
@@ -482,8 +613,16 @@ def test_revisar_cambios_borra_recortes_y_restaura_el_texto(fakes, medios):
 def test_recrawl_cortado_con_puntos_suspensivos_es_recorte(fakes, medios):
     ext, _ = fakes
     a, _ = medios
-    f = _extraida(ext, a, "/p/1", "Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO)
-    ext.paginas[f.url] = (200, html("Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO[: int(len(TEXTO_LARGO) * 0.7)] + "…"))
+    f = _extraida(
+        ext, a, "/p/1", "Advertencias sobre el aeropuerto en Rocha", TEXTO_LARGO
+    )
+    ext.paginas[f.url] = (
+        200,
+        html(
+            "Advertencias sobre el aeropuerto en Rocha",
+            TEXTO_LARGO[: int(len(TEXTO_LARGO) * 0.7)] + "…",
+        ),
+    )
     assert pipeline.recrawl(f) is None
     assert not Cambio.objects.exists()
 
@@ -496,16 +635,28 @@ def test_revisar_cambios_borra_estilo_y_guarda_oraciones(fakes, medios):
     f = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles", TEXTO_PRAXIS)
     snap = f.ultimo_snapshot
     estilo = Cambio.objects.create(
-        fuente=f, antes=snap, tipo="cuerpo", cambia_sentido=0.7,
+        fuente=f,
+        antes=snap,
+        tipo="cuerpo",
+        cambia_sentido=0.7,
         diff=pipeline._diff(TEXTO_PRAXIS, TEXTO_PRAXIS.replace("Frente Amplio", "FA")),
     )
     en_vivo = Cambio.objects.create(
-        fuente=f, antes=snap, tipo="titulo", titulo_antes="En vivo: Sánchez se reunió con ediles",
-        titulo_despues="Sánchez se reunió con ediles", diff=[],
+        fuente=f,
+        antes=snap,
+        tipo="titulo",
+        titulo_antes="En vivo: Sánchez se reunió con ediles",
+        titulo_despues="Sánchez se reunió con ediles",
+        diff=[],
     )
     real = Cambio.objects.create(
-        fuente=f, antes=snap, tipo="cuerpo", cambia_sentido=0.2,
-        diff=pipeline._diff(TEXTO_PRAXIS, TEXTO_PRAXIS.replace("Colonia del Sacramento", "Carmelo")),
+        fuente=f,
+        antes=snap,
+        tipo="cuerpo",
+        cambia_sentido=0.2,
+        diff=pipeline._diff(
+            TEXTO_PRAXIS, TEXTO_PRAXIS.replace("Colonia del Sacramento", "Carmelo")
+        ),
     )
     call_command("revisar_cambios")
     assert Cambio.objects.count() == 3 and not dec.llamadas
@@ -523,16 +674,27 @@ def test_recorte_con_titular_nuevo_no_cambia_la_captura_de_referencia(fakes, med
 
     ext, _ = fakes
     a, _ = medios
-    f = _extraida(ext, a, "/p/1", "Oposición presentó una moción de censura", TEXTO_LARGO)
+    f = _extraida(
+        ext, a, "/p/1", "Oposición presentó una moción de censura", TEXTO_LARGO
+    )
     completa = f.ultimo_snapshot
-    ext.paginas[f.url] = (200, html("Interpelación camino a finalizar", TEXTO_LARGO[:300] + "…"))
+    ext.paginas[f.url] = (
+        200,
+        html("Interpelación camino a finalizar", TEXTO_LARGO[:300] + "…"),
+    )
     assert pipeline.recrawl(f).tipo == "titulo"
     f.refresh_from_db()
     assert f.ultimo_snapshot_id == completa.pk
-    editado = TEXTO_LARGO.replace("Párrafo 3: el Ministerio de Ambiente", "Párrafo 3: el Ministerio de Transporte")
+    editado = TEXTO_LARGO.replace(
+        "Párrafo 3: el Ministerio de Ambiente", "Párrafo 3: el Ministerio de Transporte"
+    )
     ext.paginas[f.url] = (200, html("Interpelación camino a finalizar", editado))
     cambio = pipeline.recrawl(f)
-    assert cambio is not None and cambio.tipo == "cuerpo" and cambio.antes_id == completa.pk
+    assert (
+        cambio is not None
+        and cambio.tipo == "cuerpo"
+        and cambio.antes_id == completa.pk
+    )
     assert cambio.titulo_antes == "Interpelación camino a finalizar"
     call_command("revisar_cambios", "--aplicar")
     assert Cambio.objects.filter(pk=cambio.pk).exists()
@@ -565,13 +727,17 @@ def test_purgar_seccion_humor(fakes, medios):
     ext, _ = fakes
     a, b = medios
     real = _extraida(ext, a, "/politica/praxis", "Sánchez y Praxis", TEXTO_PRAXIS)
-    humor = _extraida(ext, b, "/humor/articulo/praxis", "Sánchez confiesa que es otro", TEXTO_PRAXIS)
+    humor = _extraida(
+        ext, b, "/humor/articulo/praxis", "Sánchez confiesa que es otro", TEXTO_PRAXIS
+    )
     h = pipeline.agrupar(real)
     pipeline.agrupar(humor)
     humor.refresh_from_db()
     assert humor.historia_id == h.pk
     pipeline.procesar_historia(h)
-    sola = _extraida(ext, b, "/humor/articulo/otra", "Nota inventada", "Texto sin relación. " * 20)
+    sola = _extraida(
+        ext, b, "/humor/articulo/otra", "Nota inventada", "Texto sin relación. " * 20
+    )
     h2 = pipeline.agrupar(sola)
     pipeline.procesar_historia(h2)
     falsa = Entidad.objects.create(nombre="Persona Inventada")
@@ -595,3 +761,72 @@ def test_purgar_seccion_humor(fakes, medios):
     assert not Entidad.objects.filter(pk=falsa.pk).exists()
     assert Entidad.objects.filter(pk=ajena.pk).exists()
 
+
+def test_detectar_feeds_ignora_redirect_en_robots_y_filtra_comentarios(monkeypatch):
+    from types import SimpleNamespace
+
+    from archivo.management.commands import detectar_feeds
+
+    m = Medio(nombre="El Observador", slug="eo", dominio="elobservador.com.uy")
+    respuestas = {
+        "https://www.elobservador.com.uy": SimpleNamespace(
+            url="https://www.elobservador.com.uy/estados-unidos",
+            text=(
+                '<link rel="alternate" type="application/rss+xml" href="/comments/feed/">'
+                '<link rel="alternate" type="application/rss+xml" href="/feed/">'
+            ),
+        ),
+        "https://www.elobservador.com.uy/robots.txt": SimpleNamespace(
+            url="https://www.elobservador.com.uy/robots.txt",
+            text=(
+                "Sitemap: https://www.elobservador.com.uy/sitemap/news-full/sitemap-index.xml\n"
+                "Sitemap: https://www.elobservador.com.uy/sitemap-news.xml\n"
+            ),
+        ),
+    }
+    monkeypatch.setattr(detectar_feeds, "_get", lambda url: respuestas.get(url))
+    monkeypatch.setattr(detectar_feeds, "_es_feed", lambda url: url.endswith("/feed/"))
+    rss, sm = detectar_feeds.detectar(m)
+    assert rss == ["https://www.elobservador.com.uy/feed/"]
+    assert sm == [
+        "https://www.elobservador.com.uy/sitemap-news.xml",
+        "https://www.elobservador.com.uy/sitemap/news-full/sitemap-index.xml",
+    ]
+
+
+def test_cargar_medios_completa_feeds_vacios_sin_pisar_existentes(db):
+    from django.core.management import call_command
+
+    Medio.objects.create(
+        nombre="El Observador", slug="el-observador", dominio="elobservador.com.uy"
+    )
+    Medio.objects.create(
+        nombre="Montevideo Portal",
+        slug="montevideo-portal",
+        dominio="montevideo.com.uy",
+        rss_urls=["https://www.montevideo.com.uy/custom"],
+    )
+    call_command("cargar_medios")
+    assert Medio.objects.get(slug="el-observador").sitemap_urls == [
+        "https://www.elobservador.com.uy/sitemap-news.xml"
+    ]
+    assert Medio.objects.get(slug="montevideo-portal").rss_urls == [
+        "https://www.montevideo.com.uy/custom"
+    ]
+
+
+def test_resumen_ingesta_incluye_tonos_y_decisiones(db):
+    from archivo.metricas import lineas_html, lineas_texto, resumen_ingesta
+    from archivo.models import Decision, UsoProveedor
+
+    UsoProveedor.objects.create(
+        proveedor="llm", operacion="tono", cantidad=10, costo_usd=0.0
+    )
+    Decision.objects.create(
+        pregunta="mismo_hecho", entrada_hash="abc", valor=0.9, modelo="jev"
+    )
+    r = resumen_ingesta(24)
+    assert r["decisiones"] == 1
+    assert r["costo_usd"] > 0
+    assert any("Decisiones (Jev): 1" in x for x in lineas_texto(r))
+    assert any("Decisiones (Jev): 1" in x for x in lineas_html(r))

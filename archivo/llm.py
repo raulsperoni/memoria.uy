@@ -126,8 +126,22 @@ def construir_entrada(fuentes, temas_existentes=(), proposiciones_existentes=())
     return cabecera + "Notas:\n\n" + "\n\n---\n\n".join(partes)
 
 
+def costo_litellm(resp) -> float:
+    """Costo USD reportado por LiteLLM, o 0.0 si el proveedor no lo informa."""
+    try:
+        from litellm import completion_cost
+
+        return float(completion_cost(completion_response=resp) or 0.0)
+    except Exception:
+        return 0.0
+
+
 class Procesador:
-    def procesar(self, fuentes, temas_existentes=(), proposiciones_existentes=()) -> HistoriaOut:
+    ultimo_costo = 0.0
+
+    def procesar(
+        self, fuentes, temas_existentes=(), proposiciones_existentes=()
+    ) -> HistoriaOut:
         raise NotImplementedError
 
 
@@ -135,12 +149,14 @@ class LLMProcesador(Procesador):
     def __init__(self, modelos=None):
         env = os.environ.get("ARCHIVO_LLM_MODELS")
         self.modelos = modelos or (env.split(",") if env else DEFAULT_MODELS)
+        self.ultimo_costo = 0.0
 
     def procesar(self, fuentes, temas_existentes=(), proposiciones_existentes=()):
         from litellm import completion
 
         entrada = construir_entrada(fuentes, temas_existentes, proposiciones_existentes)
         ultimo_error = None
+        self.ultimo_costo = 0.0
         for modelo in self.modelos:
             try:
                 resp = completion(
@@ -154,6 +170,7 @@ class LLMProcesador(Procesador):
                     extra_body={"reasoning": {"effort": "low"}},
                     timeout=120,
                 )
+                self.ultimo_costo += costo_litellm(resp)
                 texto = resp.choices[0].message.content or ""
                 # Algunos modelos envuelven el JSON en ```json ... ```
                 data = json.loads(texto[texto.find("{") : texto.rfind("}") + 1])
@@ -188,7 +205,11 @@ class FakeProcesador(Procesador):
                 for i, f in enumerate(fuentes[:3])
             ],
             proposiciones=[
-                ProposicionOut(texto=f"Lo ocurrido con «{f0.titulo[:80]}» es positivo para el país", hechos=[0], tema="general")
+                ProposicionOut(
+                    texto=f"Lo ocurrido con «{f0.titulo[:80]}» es positivo para el país",
+                    hechos=[0],
+                    tema="general",
+                )
             ],
             entidades=[],
         )
