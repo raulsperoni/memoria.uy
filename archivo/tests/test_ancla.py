@@ -79,7 +79,9 @@ def test_historia_asentada_solo_suma_procedencia(fakes, medios):
     Historia.objects.filter(pk=h.pk).update(primera_fuente_en=hace, creada_en=hace)
     h.refresh_from_db()
     tercera = Medio.objects.create(nombre="Diario C", slug="c", dominio="c.uy")
-    nueva = _nota(tercera, "/x", "Otra nota del mismo hecho", h.ancla.embedding, historia=h)
+    nueva = _nota(
+        tercera, "/x", "Otra nota del mismo hecho", h.ancla.embedding, historia=h
+    )
 
     assert pipeline.procesar_historia(h)
     h.refresh_from_db()
@@ -113,7 +115,9 @@ def test_la_frase_guarda_su_contexto_y_sobrevive_al_reproceso(fakes, medios):
     assert frase.contexto["titulo"] == h.titulo
     assert frase.contexto["hechos"] and frase.contexto["hechos"][0]["medios"]
     guardado = frase.contexto
-    VotoProposicion.objects.create(proposicion=frase, opinion="acuerdo", session_key="x")
+    VotoProposicion.objects.create(
+        proposicion=frase, opinion="acuerdo", session_key="x"
+    )
 
     Historia.objects.filter(pk=h.pk).update(titulo="Otro título")
     h.refresh_from_db()
@@ -127,13 +131,23 @@ def test_frase_sin_hechos_no_se_publica(fakes, medios):
     a, b = medios
     from archivo.llm import FakeProcesador, set_procesador
 
-    set_procesador(FakeProcesador({
-        "titulo": "T", "resumen": "R", "categoria": "politica",
-        "hechos": [{"texto": "Algo pasó", "fuentes": [0], "citas": ["x"]}],
-        "proposiciones": [{"texto": "Una frase sin hechos", "hechos": [], "tema": "general"}],
-        "entidades": [],
-    }))
-    f1 = _extraida(ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS)
+    set_procesador(
+        FakeProcesador(
+            {
+                "titulo": "T",
+                "resumen": "R",
+                "categoria": "politica",
+                "hechos": [{"texto": "Algo pasó", "fuentes": [0], "citas": ["x"]}],
+                "proposiciones": [
+                    {"texto": "Una frase sin hechos", "hechos": [], "tema": "general"}
+                ],
+                "entidades": [],
+            }
+        )
+    )
+    f1 = _extraida(
+        ext, a, "/p/1", "Sánchez se reunió con ediles por Praxis", TEXTO_PRAXIS
+    )
     f2 = _extraida(ext, b, "/p/2", "Sánchez y ediles hablaron de Praxis", TEXTO_PRAXIS)
     h = pipeline.agrupar(f1)
     pipeline.agrupar(f2)
@@ -144,14 +158,21 @@ def test_frase_sin_hechos_no_se_publica(fakes, medios):
 
 def test_ranking_cuenta_medios_recientes(fakes, medios):
     a, b = medios
-    otros = [Medio.objects.create(nombre=f"M{i}", slug=f"m{i}", dominio=f"m{i}.uy") for i in range(3)]
-    larga = Historia.objects.create(titulo="Larga", slug="larga", procesada_en=timezone.now())
+    otros = [
+        Medio.objects.create(nombre=f"M{i}", slug=f"m{i}", dominio=f"m{i}.uy")
+        for i in range(3)
+    ]
+    larga = Historia.objects.create(
+        titulo="Larga", slug="larga", procesada_en=timezone.now()
+    )
     for i, m in enumerate([a, b, *otros]):
         _nota(m, f"/l{i}", "vieja", A, horas=24 * 6, historia=larga)
     _nota(a, "/l-hoy", "columna de hoy", A, horas=1, historia=larga)
     larga.recalcular_n_medios()
     larga.save()
-    nueva = Historia.objects.create(titulo="Nueva", slug="nueva", procesada_en=timezone.now())
+    nueva = Historia.objects.create(
+        titulo="Nueva", slug="nueva", procesada_en=timezone.now()
+    )
     _nota(a, "/n1", "hoy", B, horas=3, historia=nueva)
     _nota(b, "/n2", "hoy", B, horas=3, historia=nueva)
     nueva.recalcular_n_medios()
@@ -163,8 +184,12 @@ def test_ranking_cuenta_medios_recientes(fakes, medios):
 def test_separar_historias_saca_la_nota_de_otro_hecho(fakes, medios):
     _, dec = fakes
     a, b = medios
-    dec.respuestas["mismo_hecho"] = lambda e: 0.9 if "Roqueta" in e["B"]["titulo"] else 0.1
-    h = Historia.objects.create(titulo="Roqueta", primera_fuente_en=timezone.now() - timedelta(hours=40))
+    dec.respuestas["mismo_hecho"] = lambda e: (
+        0.9 if "Roqueta" in e["B"]["titulo"] else 0.1
+    )
+    h = Historia.objects.create(
+        titulo="Roqueta", primera_fuente_en=timezone.now() - timedelta(hours=40)
+    )
     ancla = _nota(a, "/a", "Roqueta electa en el BPS", A, horas=40, historia=h)
     h.ancla = ancla
     h.save()
@@ -174,7 +199,9 @@ def test_separar_historias_saca_la_nota_de_otro_hecho(fakes, medios):
     out = StringIO()
     call_command("separar_historias", stdout=out)
     assert "Lustemberg" in out.getvalue() and "Salen 1" in out.getvalue()
-    assert Fuente.objects.get(pk=otra.pk).historia_id == h.pk  # sin --aplicar no cambia nada
+    assert (
+        Fuente.objects.get(pk=otra.pk).historia_id == h.pk
+    )  # sin --aplicar no cambia nada
 
     call_command("separar_historias", "--aplicar", stdout=StringIO())
     otra.refresh_from_db()
@@ -187,7 +214,9 @@ def test_separar_no_deja_notas_sin_historia(fakes, medios, monkeypatch):
     _, dec = fakes
     a, b = medios
     dec.respuestas["mismo_hecho"] = 0.1
-    h = Historia.objects.create(titulo="Roqueta", primera_fuente_en=timezone.now() - timedelta(hours=40))
+    h = Historia.objects.create(
+        titulo="Roqueta", primera_fuente_en=timezone.now() - timedelta(hours=40)
+    )
     ancla = _nota(a, "/a", "Roqueta electa en el BPS", A, horas=40, historia=h)
     h.ancla = ancla
     h.save()
@@ -224,9 +253,14 @@ def test_separar_ignora_historias_con_ancla_sin_embedding(fakes, medios):
 
 def test_nota_tardia_no_nace_asentada(fakes, medios):
     a, _ = medios
-    h = Historia.objects.create(primera_fuente_en=timezone.now() - timedelta(hours=30), procesada_en=timezone.now())
+    h = Historia.objects.create(
+        primera_fuente_en=timezone.now() - timedelta(hours=30),
+        procesada_en=timezone.now(),
+    )
     assert not pipeline.asentada(h)
-    Historia.objects.filter(pk=h.pk).update(creada_en=timezone.now() - timedelta(hours=25))
+    Historia.objects.filter(pk=h.pk).update(
+        creada_en=timezone.now() - timedelta(hours=25)
+    )
     h.refresh_from_db()
     assert pipeline.asentada(h)
 
@@ -249,7 +283,59 @@ def test_fusion_con_ancla_mas_vieja_reescribe_la_historia(fakes, medios):
 
 def test_nota_sin_fecha_cuenta_por_cuando_se_descubrio(fakes, medios):
     a, _ = medios
-    h = Historia.objects.create(titulo="Sin fecha", slug="sin-fecha", procesada_en=timezone.now())
+    h = Historia.objects.create(
+        titulo="Sin fecha", slug="sin-fecha", procesada_en=timezone.now()
+    )
     f = _nota(a, "/s", "sin fecha", A, historia=h)
     Fuente.objects.filter(pk=f.pk).update(publicada_en=None)
     assert pipeline.historias_top()[0].medios_recientes == 1
+
+
+def test_historia_asentada_confirma_con_jev_y_fecha_aunque_coseno_sea_alto(
+    fakes, medios
+):
+    _, dec = fakes
+    a, b = medios
+    hace = timezone.now() - timedelta(hours=30)
+    h = Historia.objects.create(
+        titulo="Inumet alerta naranja",
+        primera_fuente_en=hace,
+        ultima_fuente_en=timezone.now() - timedelta(hours=2),
+        procesada_en=hace,
+        estado="abierta",
+    )
+    Historia.objects.filter(pk=h.pk).update(creada_en=hace)
+    h.refresh_from_db()
+    ancla = _nota(
+        a, "/alerta-1", "Inumet elevó a naranja la advertencia", A, horas=30, historia=h
+    )
+    h.ancla = ancla
+    h.save()
+    nueva_alerta = _nota(
+        b, "/alerta-2", "Inumet actualizó la advertencia naranja", A, horas=1
+    )
+
+    dec.respuestas["mismo_hecho"] = 0.1
+    h_nueva = pipeline.agrupar(nueva_alerta)
+    assert h_nueva.pk != h.pk
+    pregunta, estado = next(x for x in dec.llamadas if x[0] == "mismo_hecho")
+    assert "fecha" in estado["A"] and "fecha" in estado["B"]
+
+
+def test_cerrar_historias_cierra_por_vida_maxima(fakes, medios):
+    a, _ = medios
+    hace_8d = timezone.now() - timedelta(days=8)
+    h = Historia.objects.create(
+        titulo="Tormenta eterna",
+        primera_fuente_en=hace_8d,
+        ultima_fuente_en=timezone.now() - timedelta(hours=1),
+        estado="abierta",
+    )
+    Historia.objects.filter(pk=h.pk).update(creada_en=hace_8d)
+    f = _nota(a, "/nueva", "Alerta de hoy", A, horas=1)
+    assert h.pk not in list(
+        pipeline._candidatas_agrupar(f, False).values_list("pk", flat=True)
+    )
+    assert pipeline.cerrar_historias() == 1
+    h.refresh_from_db()
+    assert h.estado == "cerrada"

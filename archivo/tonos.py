@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 from core.models import Entidad, normalize_entity_name
 
-from .llm import DEFAULT_MODELS
+from .llm import DEFAULT_MODELS, costo_litellm
 from .models import Fuente, Tono, UsoProveedor
 from .providers.decide import decidir
 
@@ -109,6 +109,7 @@ class LLMTonador(Tonador):
         self.modelos = modelos or (env.split(",") if env else DEFAULT_MODELS)
         self.nombre = self.modelos[0]
         self.intentos = 0
+        self.ultimo_costo = 0.0
 
     def tonos(self, fuente, personas):
         from litellm import completion
@@ -116,6 +117,7 @@ class LLMTonador(Tonador):
         entrada = construir_entrada(fuente, personas)
         ultimo_error = None
         self.intentos = 0
+        self.ultimo_costo = 0.0
         for modelo in self.modelos:
             self.intentos += 1
             try:
@@ -129,6 +131,7 @@ class LLMTonador(Tonador):
                     extra_body={"reasoning": {"effort": "low"}},
                     timeout=90,
                 )
+                self.ultimo_costo += costo_litellm(resp)
                 texto = resp.choices[0].message.content or ""
                 data = json.loads(texto[texto.find("{") : texto.rfind("}") + 1])
                 self.nombre = modelo
@@ -154,7 +157,9 @@ class FakeTonador(Tonador):
             s = self.salida(fuente, personas) if callable(self.salida) else self.salida
             return TonosOut.desde(s) if isinstance(s, dict) else s
         cita = (fuente.texto or fuente.titulo)[:150]
-        return TonosOut(tonos=[TonoOut(persona=p.nombre, valencia=0, cita=cita) for p in personas])
+        return TonosOut(
+            tonos=[TonoOut(persona=p.nombre, valencia=0, cita=cita) for p in personas]
+        )
 
 
 _override = None
@@ -213,9 +218,9 @@ def personas_de_fuente(fuente):
 
 def tonos_hoy():
     return sum(
-        UsoProveedor.objects.filter(fecha=timezone.localdate(), operacion="tono").values_list(
-            "cantidad", flat=True
-        )
+        UsoProveedor.objects.filter(
+            fecha=timezone.localdate(), operacion="tono"
+        ).values_list("cantidad", flat=True)
     )
 
 
@@ -246,7 +251,12 @@ def tonos_de_fuente(fuente) -> int:
         salida = tonador.tonos(fuente, personas)
     finally:
         # Cada modelo intentado es una llamada paga, aunque falle.
-        registrar_uso("llm", "tono", cantidad=getattr(tonador, "intentos", 0) or 1)
+        registrar_uso(
+            "llm",
+            "tono",
+            cantidad=getattr(tonador, "intentos", 0) or 1,
+            costo=getattr(tonador, "ultimo_costo", 0.0),
+        )
 
     por_nombre = {_norm(p.nombre): p for p in personas}
     referencia = texto_de_referencia(fuente)
@@ -254,9 +264,13 @@ def tonos_de_fuente(fuente) -> int:
     guardados = 0
     for t in salida.tonos:
         persona = por_nombre.get(_norm(t.persona))
-        cita = t.cita.strip().strip("«»\"“”")
+        cita = t.cita.strip().strip('«»"“”')
         cita_norm = _norm(cita)
-        if not persona or len(cita_norm.split()) < MIN_PALABRAS_CITA or cita_norm not in texto_norm:
+        if (
+            not persona
+            or len(cita_norm.split()) < MIN_PALABRAS_CITA
+            or cita_norm not in texto_norm
+        ):
             continue  # persona inventada, cita muy corta o que no está en la nota
         verificado = decidir(
             "tono_respaldado",
@@ -289,7 +303,11 @@ def tomar(fuente) -> bool:
     """Marca la nota como en curso si nadie la tomó desde que se leyó la cola.
     Evita que dos corridas superpuestas paguen dos veces la misma nota."""
     qs = Fuente.objects.filter(pk=fuente.pk)
-    qs = qs.filter(tonos_en__isnull=True) if fuente.tonos_en is None else qs.filter(tonos_en=fuente.tonos_en)
+    qs = (
+        qs.filter(tonos_en__isnull=True)
+        if fuente.tonos_en is None
+        else qs.filter(tonos_en=fuente.tonos_en)
+    )
     return qs.update(tonos_en=timezone.now()) == 1
 
 
@@ -299,7 +317,9 @@ def calcular_tonos(limite=None, desde=None, segundos=None) -> str:
     llamadas = guardados = 0
     fin = time.monotonic() + segundos if segundos else None
     for f in tonos_pendientes(desde).iterator():
-        if tonos_hoy() >= MAX_TONOS_DIA() or (limite is not None and llamadas >= limite):
+        if tonos_hoy() >= MAX_TONOS_DIA() or (
+            limite is not None and llamadas >= limite
+        ):
             break
         if fin is not None and time.monotonic() >= fin:
             break
@@ -318,7 +338,9 @@ def calcular_tonos(limite=None, desde=None, segundos=None) -> str:
 
 def resumen_por_medio(entidad, historias=None):
     """Tonos de una persona agrupados por medio, ordenados por cantidad."""
-    qs = Tono.objects.filter(entidad=entidad).select_related("fuente__medio", "fuente__historia")
+    qs = Tono.objects.filter(entidad=entidad).select_related(
+        "fuente__medio", "fuente__historia"
+    )
     if historias is not None:
         qs = qs.filter(fuente__historia__in=historias)
     medios = {}

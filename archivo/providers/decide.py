@@ -65,7 +65,9 @@ PREGUNTAS = {
         "tipo": "noul",
         "instrucciones": (
             "Estas dos notas (A y B), ¿cubren el mismo hecho o acontecimiento "
-            "concreto? Responder no si solo comparten tema general."
+            "concreto? Responder no si solo comparten tema general o si son "
+            "episodios repetidos en fechas distintas (p. ej. dos alertas "
+            "meteorológicas o dos paros en días diferentes)."
         ),
     },
     "misma_proposicion": {
@@ -144,9 +146,36 @@ PREGUNTAS = {
             "Una entidad aparece en noticias uruguayas (nombre, tipo y hechos "
             "donde aparece). ¿El candidato de Wikidata (etiqueta, descripción, "
             "cargo, organización) es esa misma persona, organización o lugar? "
-            "Responder no si podría ser un homónimo, si la descripción no "
-            "encaja con los hechos o si hay dudas razonables."
+            "Tené en cuenta que Wikidata suele estar desactualizado respecto a "
+            "cargos recientes (p. ej. un exsenador, diputado, economista o "
+            "exfiscal que hoy es ministro o jerarca puede seguir figurando con "
+            "su cargo u ocupación anterior): no rechaces por eso si coincide "
+            "con la figura pública uruguaya. Responder no si podría ser un "
+            "homónimo, si pertenece a un ámbito incompatible o si hay dudas "
+            "razonables."
         ),
+    },
+    "es_aviso_del_medio": {
+        "tipo": "noul",
+        "instrucciones": (
+            "Esta línea se repite en varias notas de un medio uruguayo. ¿Es "
+            "texto de la plantilla del sitio (aviso de suscripción, muro de "
+            "pago, cookies, newsletter, tiempo de lectura, pie legal, botón o "
+            "enlace genérico a redes) y NO contenido periodístico de una noticia?"
+        ),
+        "criterios": {
+            "true": (
+                "Muros de pago, pedidos de suscripción o registro, avisos de "
+                "cookies o privacidad, textos legales de copyright, tiempo de "
+                "lectura («3 minutos de lectura»), enlaces genéricos («Ver esta "
+                "publicación en Instagram», «Seguinos en...»)."
+            ),
+            "false": (
+                "Citas textuales, declaraciones, hechos o contexto de una "
+                "noticia, comunicados de organismos (p. ej. Inumet, Policía, "
+                "ministerios), epígrafes de fotos, listas de localidades."
+            ),
+        },
     },
     "divisividad": {
         "tipo": "score",
@@ -348,9 +377,11 @@ def elegir(pregunta: str, estado: dict, usar_cache: bool = True) -> dict[str, fl
 
     entrada_hash = sha256(json.dumps(estado, sort_keys=True, ensure_ascii=False))
     if usar_cache:
-        previa = Decision.objects.filter(
-            pregunta=pregunta, entrada_hash=entrada_hash
-        ).exclude(probabilidades={}).first()
+        previa = (
+            Decision.objects.filter(pregunta=pregunta, entrada_hash=entrada_hash)
+            .exclude(probabilidades={})
+            .first()
+        )
         if previa:
             return previa.probabilidades
     decider = get_decider()

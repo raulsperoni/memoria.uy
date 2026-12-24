@@ -10,6 +10,7 @@ detectar.
 from collections import defaultdict
 
 from .models import Fuente
+from .providers.decide import decidir
 
 MUESTRA = 40  # notas recientes del medio que se miran
 MIN_HISTORIAS = 3  # en cuántas historias distintas tiene que aparecer la línea
@@ -19,6 +20,12 @@ MIN_LARGO = 20  # líneas más cortas («Compartir», «¡Hola») no cuentan sol
 
 def _norm(linea: str) -> str:
     return " ".join(linea.split())
+
+
+def es_aviso(medio_nombre: str, linea: str) -> bool:
+    """Confirma con Jev que una línea repetida es plantilla del sitio y no
+    contenido periodístico (citas, comunicados de Inumet, contexto repetido)."""
+    return decidir("es_aviso_del_medio", {"medio": medio_nombre, "linea": linea}) >= 0.5
 
 
 def detectar(medio, texto_nuevo: str = "") -> list[str]:
@@ -39,18 +46,27 @@ def detectar(medio, texto_nuevo: str = "") -> list[str]:
             if len(linea) >= MIN_LARGO:
                 grupos[linea].add(grupo)
                 notas[linea] += 1
-    return sorted(x for x, g in grupos.items() if len(g) >= MIN_HISTORIAS or notas[x] >= MIN_NOTAS)
+    return sorted(
+        x for x, g in grupos.items() if len(g) >= MIN_HISTORIAS or notas[x] >= MIN_NOTAS
+    )
 
 
 def lineas_del_medio(medio, texto_nuevo: str = "") -> set[str]:
-    """Las líneas conocidas del medio más las que se detecten ahora (que
-    quedan guardadas)."""
+    """Las líneas conocidas del medio más las nuevas confirmadas como aviso
+    del sitio (que quedan guardadas)."""
     conocidas = set(medio.lineas_repetidas or [])
-    nuevas = set(detectar(medio, texto_nuevo)) - conocidas
+    candidatas = set(detectar(medio, texto_nuevo)) - conocidas
+    nuevas = {x for x in candidatas if es_aviso(medio.nombre, x)}
     if nuevas:
         medio.lineas_repetidas = sorted(conocidas | nuevas)
         medio.save(update_fields=["lineas_repetidas"])
     return conocidas | nuevas
+
+
+def purgar_falsos_positivos(medio) -> list[str]:
+    """Separa de `medio.lineas_repetidas` las líneas que no son avisos del sitio.
+    Devuelve la lista de falsos positivos (no guarda)."""
+    return [x for x in (medio.lineas_repetidas or []) if not es_aviso(medio.nombre, x)]
 
 
 def limpiar(texto: str, lineas: set[str]) -> str:

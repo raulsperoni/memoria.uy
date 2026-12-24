@@ -19,7 +19,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from archivo import pipeline
-from archivo.limpieza import detectar, limpiar
+from archivo.limpieza import detectar, es_aviso, limpiar, purgar_falsos_positivos
 from archivo.models import Fuente, Historia, Medio
 from archivo.providers import get_embedder
 from archivo.providers.decide import decidir
@@ -30,13 +30,16 @@ def _corto(t, n=75):
 
 
 def _mismo_hecho(a, b):
-    return decidir(
-        "mismo_hecho",
-        {
-            "A": {"titulo": a.titulo, "texto": (a.texto or a.bajada)[:800]},
-            "B": {"titulo": b.titulo, "texto": (b.texto or b.bajada)[:800]},
-        },
-    ) >= 0.5
+    return (
+        decidir(
+            "mismo_hecho",
+            {
+                "A": {"titulo": a.titulo, "texto": (a.texto or a.bajada)[:800]},
+                "B": {"titulo": b.titulo, "texto": (b.texto or b.bajada)[:800]},
+            },
+        )
+        >= 0.5
+    )
 
 
 class Command(BaseCommand):
@@ -44,29 +47,82 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("--medio", help="Slug del medio (default: todos)")
-        parser.add_argument("--dias", type=int, default=14, help="Notas publicadas en los últimos N días (default 14)")
-        parser.add_argument("--aplicar", action="store_true", help="Guardar los cambios")
+        parser.add_argument(
+            "--dias",
+            type=int,
+            default=14,
+            help="Notas publicadas en los últimos N días (default 14)",
+        )
+        parser.add_argument(
+            "--revisar-lineas",
+            action="store_true",
+            help="Revisa Medio.lineas_repetidas con Jev y saca las que son contenido periodístico",
+        )
+        parser.add_argument(
+            "--aplicar", action="store_true", help="Guardar los cambios"
+        )
 
-    def handle(self, *args, medio, dias, aplicar, **opts):
+    def handle(self, *args, medio, dias, revisar_lineas, aplicar, **opts):
         with transaction.atomic():
-            self._correr(medio, dias, aplicar)
+            if revisar_lineas:
+                self._revisar_lineas(medio, aplicar)
+            else:
+                self._correr(medio, dias, aplicar)
             if not aplicar:
                 # La vista previa también consulta a Jev; no dejamos ni su caché.
                 transaction.set_rollback(True)
 
+    def _revisar_lineas(self, medio, aplicar):
+        w = self.stdout.write
+        medios = (
+            Medio.objects.filter(slug=medio)
+            if medio
+            else Medio.objects.filter(activo=True)
+        )
+        total_sacadas = 0
+        for m in medios.order_by("nombre"):
+            actuales = list(m.lineas_repetidas or [])
+            if not actuales:
+                continue
+            sacar = set(purgar_falsos_positivos(m))
+            quedan = [x for x in actuales if x not in sacar]
+            total_sacadas += len(sacar)
+            w(
+                f"\n{m.nombre}: {len(actuales)} guardadas → salen {len(sacar)}, quedan {len(quedan)}"
+            )
+            for linea in sorted(sacar)[:12]:
+                w(f"  − {_corto(linea, 100)}")
+            if len(sacar) > 12:
+                w(f"  … y {len(sacar) - 12} más")
+            if aplicar and sacar:
+                m.lineas_repetidas = quedan
+                m.save(update_fields=["lineas_repetidas"])
+        w(f"\nTotal falsos positivos: {total_sacadas}.")
+        if not aplicar:
+            w("Sin --aplicar no se guardó nada.")
+
     def _correr(self, medio, dias, aplicar):
         w = self.stdout.write
-        medios = Medio.objects.filter(slug=medio) if medio else Medio.objects.filter(activo=True)
+        medios = (
+            Medio.objects.filter(slug=medio)
+            if medio
+            else Medio.objects.filter(activo=True)
+        )
         desde = timezone.now() - timedelta(days=dias)
         limpias, reagrupar = [], []
         for m in medios:
-            lineas = set(m.lineas_repetidas or []) | set(detectar(m))
+            conocidas = set(m.lineas_repetidas or [])
+            nuevas = {x for x in set(detectar(m)) - conocidas if es_aviso(m.nombre, x)}
+            lineas = conocidas | nuevas
             if not lineas:
                 continue
-            m.lineas_repetidas = sorted(lineas)
-            m.save(update_fields=["lineas_repetidas"])
+            if nuevas:
+                m.lineas_repetidas = sorted(lineas)
+                m.save(update_fields=["lineas_repetidas"])
             n = 0
-            for f in Fuente.objects.filter(medio=m, publicada_en__gte=desde).exclude(texto=""):
+            for f in Fuente.objects.filter(medio=m, publicada_en__gte=desde).exclude(
+                texto=""
+            ):
                 limpio = limpiar(f.texto, lineas)
                 if limpio == f.texto:
                     continue
@@ -79,7 +135,9 @@ class Command(BaseCommand):
             w(f"\n{m.nombre}: {len(lineas)} líneas repetidas, {n} notas con ellas")
             for linea in sorted(lineas)[:12]:
                 w(f"  · {_corto(linea, 100)}")
-        w(f"\n{len(limpias)} notas se limpian; en {len(reagrupar)} cambia el texto con el que se agrupan.")
+        w(
+            f"\n{len(limpias)} notas se limpian; en {len(reagrupar)} cambia el texto con el que se agrupan."
+        )
         if not limpias:
             return
 
@@ -93,12 +151,18 @@ class Command(BaseCommand):
             h = Historia.objects.get(pk=hid)
             # Hasta 3 notas sanas de referencia: la historia puede tener más de
             # un ángulo. Sigue si es el mismo hecho que alguna.
-            sanas = list(h.fuentes.exclude(pk__in=tocadas).exclude(texto="").order_by("publicada_en")[:3])
+            sanas = list(
+                h.fuentes.exclude(pk__in=tocadas)
+                .exclude(texto="")
+                .order_by("publicada_en")[:3]
+            )
             if not sanas:  # todas tenían el aviso: la primera hace de referencia
                 sanas, fs = [fs[0]], fs[1:]
             fuera = [f for f in fs if not any(_mismo_hecho(s, f) for s in sanas)]
             salen += fuera
-            w(f"  h{hid} «{_corto(h.titulo, 60)}»: {len(fs) - len(fuera)} / {len(fuera)}")
+            w(
+                f"  h{hid} «{_corto(h.titulo, 60)}»: {len(fs) - len(fuera)} / {len(fuera)}"
+            )
             for f in fuera:
                 w(f"      − {_corto(f.titulo)}")
         w(f"\nSalen {len(salen)} notas de su historia.")
@@ -107,7 +171,11 @@ class Command(BaseCommand):
             w("Sin --aplicar no se guardó nada.")
             return
 
-        nuevos = get_embedder().embed([pipeline._texto_para_embedding(f) for f in reagrupar]) if reagrupar else []
+        nuevos = (
+            get_embedder().embed([pipeline._texto_para_embedding(f) for f in reagrupar])
+            if reagrupar
+            else []
+        )
         embedding = {f.pk: e for f, e in zip(reagrupar, nuevos)}
         for f in limpias:
             campos = ["texto"]
@@ -130,8 +198,12 @@ class Command(BaseCommand):
             h.recalcular_n_medios()
             h.save()
         # Las que perdieron notas se vuelven a procesar (título, hechos, frases).
-        perdieron = {hid for hid, fs in por_historia.items() if any(f in salen for f in fs)}
+        perdieron = {
+            hid for hid, fs in por_historia.items() if any(f in salen for f in fs)
+        }
         Fuente.objects.filter(historia_id__in=perdieron).update(estado="extraida")
         n = sum(1 for f in salen if pipeline.agrupar(f))
-        w(f"Listo: {len(limpias)} notas limpias, {len(salen)} reagrupadas ({n} con historia), "
-          f"{len(perdieron)} historias se reprocesan en el próximo tick.")
+        w(
+            f"Listo: {len(limpias)} notas limpias, {len(salen)} reagrupadas ({n} con historia), "
+            f"{len(perdieron)} historias se reprocesan en el próximo tick."
+        )
