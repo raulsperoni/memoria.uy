@@ -34,6 +34,7 @@ agrega, nunca se reescribe.
 | [0018](0018-tick-en-la-base.md) | El tick guarda sus corridas en la base, no en el cache |
 | [0019](0019-notas-editadas-por-oracion.md) | Notas editadas: se comparan oraciones y Jev dice qué tipo de cambio es |
 | [0020](0020-historia-con-ancla.md) | Una historia tiene ancla y se asienta |
+| [0021](0021-el-juego-en-la-portada.md) | El juego se juega en la portada, y no se ofrece «entrar» |
 
 El registro de la noche del 21 al 22/11/2026
 ([DECISIONES_2026-11-22.md](../DECISIONES_2026-11-22.md)) queda como estaba;
