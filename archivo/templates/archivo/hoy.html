@@ -12,14 +12,14 @@
 <div class="max-w-3xl mx-auto py-2">
   {% include "archivo/_nav.html" %}
   {% if jornada %}
-  <a href="{% if jornada_completa %}{% url 'juego:resultado' %}{% else %}{% url 'juego:hoy' %}{% endif %}"
-     class="flex flex-wrap items-baseline justify-between gap-x-3 border-2 border-black bg-black text-white px-4 py-2 mb-6 hover:bg-gray-900">
-    <span class="font-bold">¿Qué piensa Uruguay?</span>
-    {% with n=jornada.items.count %}<span class="mono text-xs">{{ n }} frase{{ n|pluralize }} · 1 minuto · {% if jornada_completa %}ver mi resultado →{% else %}jugar la de hoy →{% endif %}</span>{% endwith %}
-  </a>
+  {# El juego depende de quién mira y esta página se cachea: se pide aparte. Si falla o no hay JS, queda el enlace. #}
+  <div{% if not jornada_completa %} hx-get="{% url 'juego:portada' %}" hx-trigger="load" hx-swap="outerHTML"{% endif %}>
+    {% include "juego/_banner.html" %}
+  </div>
   {% else %}
   <p class="mono text-xs border-2 border-black px-4 py-2 mb-6"><strong>¿Qué piensa Uruguay?</strong> El juego del día sale cada mañana a las 05:30.</p>
   {% endif %}
+  {% include "archivo/_intro.html" %}
 
   <h1 class="mono text-2xl font-bold mb-1">Hoy<span class="sr-only"> en Uruguay, con fuentes</span> <span class="text-base font-normal text-gray-700">{% now "d/m" %}</span></h1>
   <p class="text-[13px] text-gray-800 mb-6">Las historias con notas nuevas hoy. Primero las que cubrieron más medios.</p>

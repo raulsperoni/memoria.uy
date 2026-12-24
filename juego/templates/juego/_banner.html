@@ -1,0 +1,5 @@
+<a href="{% if jornada_completa %}{% url 'juego:resultado' %}{% else %}{% url 'juego:hoy' %}{% endif %}"
+   class="flex flex-wrap items-baseline justify-between gap-x-3 border-2 border-black bg-black text-white px-4 py-2 mb-6 hover:bg-gray-900">
+  <span class="font-bold">¿Qué piensa Uruguay?</span>
+  {% with n=jornada.items.count %}<span class="mono text-xs">{{ n }} frase{{ n|pluralize }} · 1 minuto · {% if jornada_completa %}ver mi resultado →{% else %}jugar la de hoy →{% endif %}</span>{% endwith %}
+</a>

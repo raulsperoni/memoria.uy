@@ -187,17 +187,16 @@
                class="border border-black px-3 py-1 hover:bg-black hover:text-white transition-colors mono">
               salir
             </a>
-          {% else %}
+          {% elif signup_abierto %}
+            {# Con el registro cerrado no se ofrece entrar: no hace falta cuenta. /accounts/login/ sigue andando. #}
             <a href="{% url 'account_login' %}"
                class="border border-black px-3 min-h-[44px] inline-flex items-center hover:bg-black hover:text-white transition-colors mono">
               entrar
             </a>
-            {% if signup_abierto %}
             <a href="{% url 'account_signup' %}"
                class="bg-black text-white px-3 py-1 hover:bg-gray-800 transition-colors mono hidden md:inline-block">
               crear cuenta
             </a>
-            {% endif %}
           {% endif %}
         </div>
       </div>

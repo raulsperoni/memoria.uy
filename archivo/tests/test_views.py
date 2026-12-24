@@ -159,6 +159,13 @@ def test_no_invita_a_registrarse_si_esta_cerrado(client, db, settings):
     settings.ACCOUNT_ALLOW_SIGNUPS = False
     html = client.get(reverse("account_login")).content.decode()
     assert "Registrate" not in html and "crear cuenta" not in html
+    assert reverse("account_login") not in client.get(reverse("archivo:home")).content.decode()
+
+
+def test_ofrece_entrar_si_el_registro_esta_abierto(client, db, settings):
+    settings.ACCOUNT_ALLOW_SIGNUPS = True
+    html = client.get(reverse("archivo:home")).content.decode()
+    assert reverse("account_login") in html and reverse("account_signup") in html
 
 
 def test_extracto_muestra_lo_que_cambio_con_contexto(db):
