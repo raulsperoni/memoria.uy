@@ -127,6 +127,7 @@
   </script>
   <script>
     document.addEventListener('htmx:responseError', function (e) {
+      if (e.detail.requestConfig && e.detail.requestConfig.verb === 'get') return;
       var elt = e.detail.elt;
       var status = e.detail.xhr.status;
       var msg = status === 429 ? 'Demasiados votos seguidos. Esperá un minuto y probá de nuevo.'
@@ -141,7 +142,11 @@
       elt.insertAdjacentElement('afterend', p);
     });
     document.addEventListener('htmx:sendError', function (e) {
-      e.detail.elt.insertAdjacentHTML('afterend', '<p class="hx-error" role="alert">Sin conexión. Probá de nuevo.</p>');
+      if (e.detail.requestConfig && e.detail.requestConfig.verb === 'get') return;
+      var elt = e.detail.elt;
+      var prev = elt.parentNode && elt.parentNode.querySelector('.hx-error');
+      if (prev) prev.remove();
+      elt.insertAdjacentHTML('afterend', '<p class="hx-error" role="alert">Sin conexión. Probá de nuevo.</p>');
     });
   </script>
   {% block extra_head %}{% endblock %}
@@ -187,17 +192,16 @@
                class="border border-black px-3 py-1 hover:bg-black hover:text-white transition-colors mono">
               salir
             </a>
-          {% else %}
+          {% elif signup_abierto %}
+            {# Con el registro cerrado no se ofrece entrar: no hace falta cuenta. /accounts/login/ sigue andando. #}
             <a href="{% url 'account_login' %}"
                class="border border-black px-3 min-h-[44px] inline-flex items-center hover:bg-black hover:text-white transition-colors mono">
               entrar
             </a>
-            {% if signup_abierto %}
             <a href="{% url 'account_signup' %}"
                class="bg-black text-white px-3 py-1 hover:bg-gray-800 transition-colors mono hidden md:inline-block">
               crear cuenta
             </a>
-            {% endif %}
           {% endif %}
         </div>
       </div>

@@ -1,0 +1,15 @@
+{# Explicación para la primera visita, solo en el archivo: se cierra y no vuelve (localStorage). #}
+<div id="intro" class="border-2 border-black p-3 mb-4 text-[13px] leading-snug flex gap-3 items-start">
+  <p class="flex-1">Juntamos las notas de todos los medios uruguayos sobre un mismo hecho y mostramos qué dijo cada uno. Cada mañana sale un juego de 1 minuto: <strong>¿qué piensa Uruguay?</strong> No hace falta cuenta.</p>
+  <button type="button" id="intro-cerrar" class="mono text-sm border border-black w-11 h-11 -mt-1 -mr-1 flex items-center justify-center shrink-0 hover:bg-black hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-black" aria-label="Cerrar explicación">✕</button>
+</div>
+<script>
+  (function () {
+    var box = document.getElementById('intro');
+    try { if (localStorage.getItem('intro-cerrada')) box.hidden = true; } catch (e) {}
+    document.getElementById('intro-cerrar').addEventListener('click', function () {
+      box.hidden = true;
+      try { localStorage.setItem('intro-cerrada', '1'); } catch (e) {}
+    });
+  })();
+</script>

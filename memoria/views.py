@@ -3,6 +3,7 @@ from django.views.static import serve
 from django.conf import settings
 import os
 
+
 def health_check(request):
     """
     Simple health check endpoint for Docker healthcheck.
@@ -15,21 +16,36 @@ def favicon(request):
     """Serve favicon from static files"""
     return serve(
         request,
-        'core/favicon.ico',
-        document_root=os.path.join(settings.BASE_DIR, 'core/static')
+        "core/favicon.ico",
+        document_root=os.path.join(settings.BASE_DIR, "core/static"),
     )
 
 
 BOTS_IA = [
-    "GPTBot", "OAI-SearchBot", "ChatGPT-User", "ClaudeBot", "Claude-User", "Claude-SearchBot",
-    "anthropic-ai", "PerplexityBot", "Perplexity-User", "Google-Extended", "Applebot-Extended",
-    "CCBot", "cohere-ai", "Meta-ExternalAgent", "Amazonbot", "DuckAssistBot", "MistralAI-User",
+    "GPTBot",
+    "OAI-SearchBot",
+    "ChatGPT-User",
+    "ClaudeBot",
+    "Claude-User",
+    "Claude-SearchBot",
+    "anthropic-ai",
+    "PerplexityBot",
+    "Perplexity-User",
+    "Google-Extended",
+    "Applebot-Extended",
+    "CCBot",
+    "cohere-ai",
+    "Meta-ExternalAgent",
+    "Amazonbot",
+    "DuckAssistBot",
+    "MistralAI-User",
 ]
 # Lo que no debe indexarse: resultados de búsqueda, votos y páginas personales, admin.
 NO_INDEXAR = [
     "/admin/",
     "/accounts/",
     "/buscar/",
+    "/hoy/portada/",
     "/hoy/resultado/",
     "/hoy/votar/",
     "/p/",
@@ -88,17 +104,53 @@ def manifest(request):
             "categories": ["news"],
             "icons": [
                 # "any" a sangre; "maskable" aparte, con la marca dentro de la zona segura
-                {"src": static("core/icons/icon-192.png"), "sizes": "192x192", "type": "image/png", "purpose": "any"},
-                {"src": static("core/icons/icon-512.png"), "sizes": "512x512", "type": "image/png", "purpose": "any"},
-                {"src": static("core/icons/icon-maskable-512.png"), "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+                {
+                    "src": static("core/icons/icon-192.png"),
+                    "sizes": "192x192",
+                    "type": "image/png",
+                    "purpose": "any",
+                },
+                {
+                    "src": static("core/icons/icon-512.png"),
+                    "sizes": "512x512",
+                    "type": "image/png",
+                    "purpose": "any",
+                },
+                {
+                    "src": static("core/icons/icon-maskable-512.png"),
+                    "sizes": "512x512",
+                    "type": "image/png",
+                    "purpose": "maskable",
+                },
             ],
             "screenshots": [
-                {"src": static("core/screenshots/inicio-ancha.webp"), "sizes": "1280x720", "type": "image/webp", "form_factor": "wide", "label": "Lo que pasó hoy, agrupado por hecho y con fuentes"},
-                {"src": static("core/screenshots/inicio-angosta.webp"), "sizes": "540x960", "type": "image/webp", "form_factor": "narrow", "label": "Lo que pasó hoy, en el celular"},
+                {
+                    "src": static("core/screenshots/inicio-ancha.webp"),
+                    "sizes": "1280x720",
+                    "type": "image/webp",
+                    "form_factor": "wide",
+                    "label": "Lo que pasó hoy, agrupado por hecho y con fuentes",
+                },
+                {
+                    "src": static("core/screenshots/inicio-angosta.webp"),
+                    "sizes": "540x960",
+                    "type": "image/webp",
+                    "form_factor": "narrow",
+                    "label": "Lo que pasó hoy, en el celular",
+                },
             ],
             "shortcuts": [
-                {"name": "¿Qué piensa Uruguay?", "short_name": "Jugar", "url": "/hoy/?pwa=1", "description": "El juego de hoy: 1 minuto"},
-                {"name": "Notas editadas", "short_name": "Editadas", "url": "/cambios/?pwa=1"},
+                {
+                    "name": "¿Qué piensa Uruguay?",
+                    "short_name": "Jugar",
+                    "url": "/hoy/?pwa=1",
+                    "description": "El juego de hoy: 1 minuto",
+                },
+                {
+                    "name": "Notas editadas",
+                    "short_name": "Editadas",
+                    "url": "/cambios/?pwa=1",
+                },
             ],
         },
         content_type="application/manifest+json",

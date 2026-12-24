@@ -2,11 +2,12 @@
 <form method="post" action="{% url 'juego:votar-item' item.pk %}"
       hx-post="{% url 'juego:votar-item' item.pk %}" hx-target="#juego" hx-swap="innerHTML show:top"
       hx-disabled-elt="#juego-paso button"
-      id="juego-paso" class="space-y-6">
+      id="juego-paso" class="{% if portada %}space-y-3{% else %}space-y-6{% endif %}">
   {% csrf_token %}
-  <blockquote class="border-2 border-black p-5 text-xl md:text-2xl font-bold leading-snug">«{{ p.texto }}»</blockquote>
+  {% if portada %}<input type="hidden" name="portada" value="1">{% endif %}
+  <blockquote class="{% if portada %}text-lg{% else %}border-2 border-black p-5 text-xl{% endif %} md:text-2xl font-bold leading-snug">«{{ p.texto }}»</blockquote>
 
-  <details class="text-sm"{% if n == 1 %} open{% endif %} data-contexto>
+  <details class="text-sm"{% if n == 1 and not portada %} open{% endif %} data-contexto>
     <summary class="mono text-[13px] cursor-pointer underline py-1 inline-block">¿de qué se trata?</summary>
     <div class="mt-2 p-3 bg-gray-50 border border-gray-300">
       <p class="font-bold leading-snug">{{ titulo_contexto }}</p>

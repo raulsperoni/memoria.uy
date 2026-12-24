@@ -8,6 +8,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django_ratelimit.decorators import ratelimit
 
 from archivo.models import Proposicion
@@ -96,6 +97,25 @@ class HoyView(View):
         return render(request, "juego/hoy.html", ctx)
 
 
+class PortadaView(View):
+    """El juego dentro de la portada. Depende de quién mira (sus votos, el
+    token CSRF) y la portada se cachea igual para todos, así que vive aparte y
+    la portada lo pide con HTMX al cargar. Sin HTMX, lleva al juego."""
+
+    @method_decorator(never_cache)
+    def get(self, request):
+        if not request.headers.get("HX-Request"):
+            return redirect("juego:hoy")
+        jornada = logica.jornada_de_hoy()
+        if not jornada:
+            return HttpResponse(status=204)  # queda lo que ya muestra la portada
+        ctx = _ctx_paso(votante(request, crear=False), jornada)
+        if ctx is None:
+            return render(request, "juego/_banner.html", {"jornada": jornada, "jornada_completa": True})
+        ctx["portada"] = True
+        return render(request, "juego/_portada.html", ctx)
+
+
 @method_decorator(ratelimit(key="core.ratelimit.clave", rate="60/m", method="POST", block=True), name="post")
 class VotarItemView(View):
     """POST de un ítem de la jornada: opinión + predicción, o «no sé» sin
@@ -130,6 +150,7 @@ class VotarItemView(View):
         if not htmx:
             return redirect("juego:hoy")
         ctx["foco"] = True
+        ctx["portada"] = request.POST.get("portada") == "1"
         return render(request, "juego/_paso.html", ctx)
 
 
