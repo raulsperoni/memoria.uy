@@ -1,7 +1,7 @@
 from django.contrib import admin
 from django.db.models import Count
 
-from .models import Entidad, TareaCorrida
+from .models import Entidad, TareaCorrida, UsoDiario
 
 
 @admin.register(Entidad)
@@ -36,3 +36,12 @@ class EntidadAdmin(admin.ModelAdmin):
 class TareaCorridaAdmin(admin.ModelAdmin):
     list_display = ("nombre", "ultima")
     ordering = ("nombre",)
+
+
+@admin.register(UsoDiario)
+class UsoDiarioAdmin(admin.ModelAdmin):
+    list_display = ("fecha", "personas", "vuelven")
+    readonly_fields = ("fecha", "personas", "vuelven")
+
+    def has_add_permission(self, request):
+        return False

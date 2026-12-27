@@ -113,6 +113,15 @@ def send_daily_staff_summary():
     html_lines.append(f"<h3>Votos nuevos: {new_votes_count}</h3>")
 
     try:
+        from core import uso
+
+        filas = uso.ultimos_dias()
+        lines.extend(uso.lineas_texto(filas))
+        html_lines.extend(uso.lineas_html(filas))
+    except Exception as exc:  # el resumen no debe fallar por la medición
+        logger.error(f"Resumen de uso falló: {exc}")
+
+    try:
         from archivo.metricas import lineas_html, lineas_texto, resumen_ingesta
 
         resumen_archivo = resumen_ingesta()

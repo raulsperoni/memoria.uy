@@ -1,6 +1,7 @@
 """El admin carga: changelist y pantalla de cambio de cada ModelAdmin, el
 índice agrupado y las acciones masivas, sin N+1 en las listas."""
 
+from datetime import timedelta
 import pytest
 from django.contrib import admin
 from django.contrib.auth import get_user_model
@@ -11,7 +12,7 @@ from archivo.models import (
     Cambio, Decision, FichaEntidad, Fuente, Hecho, HechoFuente, Historia, Medio, Proposicion,
     Snapshot, Tono, UsoProveedor,
 )
-from core.models import Entidad, TareaCorrida
+from core.models import Entidad, TareaCorrida, UsoDiario
 from juego.models import (
     Burbuja, BurbujaMiembro, BurbujaPatron, BurbujaRun, Jornada, JornadaItem,
     VotoProposicion,
@@ -62,6 +63,7 @@ def crear_datos(n=1, sufijo=""):
                                        prediccion=2, jornada=jornada)
         Decision.objects.create(pregunta="interes", entrada_hash=k, valor=0.5, modelo="jev")
         TareaCorrida.objects.create(nombre=f"tarea{k}", ultima=timezone.now())
+        UsoDiario.objects.create(fecha=timezone.localdate() - timedelta(days=UsoDiario.objects.count()), personas=2, vuelven=1)
         UsoProveedor.objects.get_or_create(proveedor=f"p{k}", operacion="x", defaults={"costo_usd": 0.1})
         run = BurbujaRun.objects.create(k=1, n_votantes=3)
         b = Burbuja.objects.create(run=run, numero=0, nombre=f"B{k}")
