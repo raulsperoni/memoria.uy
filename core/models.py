@@ -63,3 +63,19 @@ class TareaCorrida(models.Model):
 
     def __str__(self):
         return f"{self.nombre} @ {self.ultima:%Y-%m-%d %H:%M}"
+
+
+class UsoDiario(models.Model):
+    """Personas por día, solo totales (docs/decisiones/0023). Ver core/uso.py."""
+
+    fecha = models.DateField(primary_key=True)
+    personas = models.PositiveIntegerField(default=0)
+    vuelven = models.PositiveIntegerField(default=0, help_text="De esas personas, las que ya habían entrado otro día")
+
+    class Meta:
+        ordering = ["-fecha"]
+        verbose_name = "uso diario"
+        verbose_name_plural = "uso diario"
+
+    def __str__(self):
+        return f"{self.fecha}: {self.personas} personas, {self.vuelven} vuelven"

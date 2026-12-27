@@ -23,6 +23,7 @@ from django.urls import include, path, re_path
 from django.views.generic import RedirectView
 
 from core.sitemaps import CambioSitemap, EntidadSitemap, HistoriaSitemap, StaticViewSitemap
+from core.uso import registrar as registrar_uso
 from core.views import AcercaDeView, PrivacidadView
 from memoria.views import favicon, health_check, manifest, llms_txt, offline, robots_txt, service_worker
 
@@ -61,6 +62,7 @@ urlpatterns = [
     ),
     path("acerca-de/", AcercaDeView.as_view(), name="acerca_de"),
     path("privacidad/", PrivacidadView.as_view(), name="privacidad"),
+    path("uso/", registrar_uso, name="uso"),
     *redirecciones_viejas,
     path("", include("juego.urls")),
     path("", include("archivo.urls")),
