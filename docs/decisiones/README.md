@@ -35,6 +35,8 @@ agrega, nunca se reescribe.
 | [0019](0019-notas-editadas-por-oracion.md) | Notas editadas: se comparan oraciones y Jev dice qué tipo de cambio es |
 | [0020](0020-historia-con-ancla.md) | Una historia tiene ancla y se asienta |
 | [0021](0021-el-juego-en-la-portada.md) | El juego se juega en la portada, y no se ofrece «entrar» |
+| [0022](0022-salud-del-archivo.md) | Avisos verificados con Jev, vida máxima de historias, feeds y fichas |
+| [0023](0023-uso-humano-por-dia.md) | Uso humano por día, solo totales |
 
 El registro de la noche del 21 al 22/11/2026
 ([DECISIONES_2026-11-22.md](../DECISIONES_2026-11-22.md)) queda como estaba;
