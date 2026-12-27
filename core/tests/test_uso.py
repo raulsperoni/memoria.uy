@@ -83,4 +83,5 @@ def test_va_en_el_resumen_de_staff(ayer_con_votos, settings):
 
 def test_la_pagina_avisa_y_privacidad_lo_cuenta(client, db):
     assert f"fetch('{reverse('uso')}'" in client.get("/").content.decode()
+    assert "umami.track('persona'" in client.get("/").content.decode()
     assert "Cuántas personas entran por día" in client.get(reverse("privacidad")).content.decode()

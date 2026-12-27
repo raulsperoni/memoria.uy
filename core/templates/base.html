@@ -122,9 +122,15 @@
 
   <script>
     // Uso humano: un aviso por día y por navegador, recién con la primera acción
-    // real. No manda ningún identificador (core/uso.py, decisión 0023).
+    // real. No manda ningún identificador (core/uso.py, decisión 0023). El mismo
+    // aviso va a Umami como evento «persona», para cruzarlo con origen y páginas.
     (function () {
       if (navigator.webdriver) return;
+      function avisarUmami(vuelve, intentos) {
+        if (window.umami) { umami.track('persona', { vuelve: vuelve ? 'sí' : 'no' }); return; }
+        // Umami carga aparte: puede faltar un momento, o no llegar nunca si está bloqueado.
+        if (intentos) setTimeout(function () { avisarUmami(vuelve, intentos - 1); }, 1000);
+      }
       var acciones = ['pointerdown', 'touchstart', 'wheel', 'keydown'], enviado = false;
       function avisar(e) {
         if (!e.isTrusted || enviado) return;
@@ -135,7 +141,11 @@
           var ultima = localStorage.getItem('ultima-visita');
           if (ultima === hoy) return;
           fetch('/uso/', { method: 'POST', body: new URLSearchParams({ vuelve: ultima ? '1' : '0' }), keepalive: true })
-            .then(function (r) { if (r.ok) localStorage.setItem('ultima-visita', hoy); }).catch(function () {});
+            .then(function (r) {
+              if (!r.ok) return;
+              localStorage.setItem('ultima-visita', hoy);
+              avisarUmami(!!ultima, 10);
+            }).catch(function () {});
         } catch (err) {}  // sin localStorage no se cuenta: contaría de más
       }
       acciones.forEach(function (a) { addEventListener(a, avisar, { capture: true, passive: true }); });
